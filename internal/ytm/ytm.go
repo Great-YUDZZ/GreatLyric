@@ -25,6 +25,8 @@ type State struct {
 	Artist      string  `json:"artist"`
 	Album       string  `json:"album"`
 	Cover       string  `json:"cover"`
+	VideoID     string  `json:"videoId"`
+	Href        string  `json:"href"`
 	DurationSec float64 `json:"durationSec"`
 	PositionSec float64 `json:"positionSec"`
 	Playing     bool    `json:"playing"`
@@ -263,6 +265,29 @@ const probeJS = `(function () {
       artist: md ? md.artist : null,
       album: md ? md.album : null,
       cover: art,
+      videoId: (function () {
+        var fromUrl = function (raw) {
+          try {
+            var u = new URL(raw, location.href);
+            return u.searchParams.get('v') || '';
+          } catch (e) { return ''; }
+        };
+        var id = fromUrl(location.href);
+        if (id) { return id; }
+        try {
+          var mp = document.querySelector('#movie_player') || document.querySelector('ytmusic-player #movie_player');
+          if (mp && typeof mp.getVideoData === 'function') {
+            var vd = mp.getVideoData();
+            if (vd && vd.video_id) { return vd.video_id; }
+          }
+        } catch (e) {}
+        var anchor = document.querySelector('ytmusic-player-bar a#thumbnail[href*="watch"]') ||
+          document.querySelector('ytmusic-player-bar .title a[href*="watch"]') ||
+          document.querySelector('ytmusic-player-bar a[href*="watch"]');
+        if (anchor) { return fromUrl(anchor.href); }
+        return '';
+      })(),
+      href: location.href,
       durationSec: v ? v.duration : 0,
       positionSec: v ? v.currentTime : 0,
       playing: v ? !v.paused : false,

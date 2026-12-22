@@ -40,8 +40,8 @@
 [data-theme="light"] {
   color-scheme: light;
   --text: #161124;
-  --text-muted: rgba(22, 17, 36, 0.56);
-  --text-dim: rgba(22, 17, 36, 0.36);
+  --text-muted: rgba(22, 17, 36, 0.62);
+  --text-dim: rgba(22, 17, 36, 0.42);
   --glass: hsl(var(--h) 45% 99% / 0.55);
   --glass-strong: hsl(var(--h) 45% 100% / 0.72);
   --glass-soft: hsl(var(--h) 45% 96% / 0.42);
@@ -147,48 +147,33 @@ body {
 /* ---------- Lyrics ---------- */
 
 .lyrics-viewport {
-  mask-image: linear-gradient(to bottom, transparent 0, black 12%, black 82%, transparent 100%);
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 14%,
+    #000 28%,
+    #000 72%,
+    rgba(0, 0, 0, 0.85) 86%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 14%,
+    #000 28%,
+    #000 72%,
+    rgba(0, 0, 0, 0.85) 86%,
+    transparent 100%
+  );
 }
 
 .lyrics-track {
-  transition: transform 320ms var(--ease-lyric);
-}
-
-.lyric-line {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: clamp(20px, 2.1vw, 30px);
-  line-height: 1.32;
-  color: var(--text-muted);
-  filter: blur(1.5px);
-  transform: scale(0.985);
-  transform-origin: left center;
-  transition:
-    color 320ms var(--ease-lyric),
-    filter 320ms var(--ease-lyric),
-    transform 320ms var(--ease-lyric),
-    font-size 320ms var(--ease-lyric),
-    opacity 320ms var(--ease-lyric);
-  padding: 10px 0;
-}
-
-.lyric-line.active {
-  font-weight: 800;
-  font-size: clamp(28px, 3vw, 42px);
-  letter-spacing: -0.5px;
-  color: var(--text);
-  filter: none;
-  transform: scale(1);
-}
-
-.lyric-line.past {
-  opacity: 0.38;
-  filter: none;
+  transition: transform 680ms var(--ease-lyric);
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .lyrics-track,
-  .lyric-line,
   .bg-tint {
     transition: none !important;
   }

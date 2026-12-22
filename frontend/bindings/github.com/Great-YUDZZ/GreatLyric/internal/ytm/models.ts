@@ -9,6 +9,8 @@ export interface State {
     "artist": string;
     "album": string;
     "cover": string;
+    "videoId": string;
+    "href": string;
     "durationSec": number;
     "positionSec": number;
     "playing": boolean;

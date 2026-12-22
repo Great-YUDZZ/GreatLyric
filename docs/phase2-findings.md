@@ -59,6 +59,23 @@ Backend:
 9. **exFAT workspace.** npm cannot create `node_modules/.bin` symlinks.
    `bin-links=false` in `frontend/.npmrc` and scripts that call binaries through
    node directly fix it.
+10. **Window dragging on Linux.** `--wails-non-client-region: caption` is a
+    no-op on Linux (`setNonClientHitTestRegions` does nothing). Dragging uses
+    the `--wails-draggable: drag` mechanism instead, which goes through the
+    native `startDrag`. Edge resizing works through `wails:resize:<edge>`.
+11. **Video embed is blocked from `wails://`.** A plain YouTube iframe shows
+    error 153 because the custom scheme origin is not an acceptable referer.
+    No Google Cloud project or API key is needed for a normal embed. The video
+    option now opens a dedicated app window that loads the YouTube watch page.
+12. **Lyric style ported from constellation-lyrics.** The "Lines" renderer
+    there uses centered lines with distance-based blur, opacity and scale, an
+    active underline, 500 ms row transitions and a 680 ms scroll. We
+    reimplemented that in `LyricsStage` without GSAP. Rows are memoised so the
+    5 Hz position updates do not re-render all of them, and the blur is not
+    transitioned because animating it on many rows is the main jank source.
+13. **Optimistic seek on line click.** Clicking a lyric sets the target
+    position locally before the backend confirms, so the active line and the
+    scroll start immediately.
 
 ## Verification
 
@@ -75,6 +92,11 @@ Backend:
   calculation. Extreme wallpaper/cover combinations are worth re-checking.
 - Cover art URLs come from Media Session artwork. If YouTube changes that,
   covers fall back to the wallpaper palette.
+- The video window loads the YouTube watch page. The embedded player is
+  rejected from the `wails://` origin, so it cannot be shown inline.
+- `videoId` comes from the page player data (`getVideoData`) with URL and link
+  fallbacks. If YouTube changes that API, the video button can point at the
+  wrong clip.
 - Wallpaper lookup is GNOME-only for now. Windows support is planned.
 - The bootstrap URL is `wails://localhost/yt-bootstrap`, which is the production
   asset origin. Development mode with the Vite server needs a follow-up check.

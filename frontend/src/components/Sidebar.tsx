@@ -15,7 +15,7 @@ const NAV = [
 
 export function Sidebar({ view, onNavigate }: SidebarProps) {
   return (
-    <aside className="glass flex w-[240px] shrink-0 flex-col rounded-[28px] p-3">
+    <aside className="glass flex h-full min-h-0 w-[240px] shrink-0 flex-col rounded-[28px] p-3">
       <button
         className="flex items-center justify-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold transition hover:bg-white/10"
         style={{ borderColor: "var(--border-strong)" }}
@@ -41,7 +41,7 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
       </nav>
 
       <div className="mt-6 px-3 label-xs">Playlists</div>
-      <div className="mt-3 flex flex-1 flex-col items-start gap-2 px-3 text-sm" style={{ color: "var(--text-muted)" }}>
+      <div className="mt-3 flex min-h-0 flex-1 flex-col items-start gap-2 overflow-y-auto px-3 text-sm" style={{ color: "var(--text-muted)" }}>
         <div className="flex items-center gap-2">
           <ListMusic size={14} />
           Belum ada playlist
@@ -52,7 +52,7 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
       </div>
 
       <button
-        className="flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-sm font-semibold transition hover:bg-white/10"
+        className="mt-3 flex shrink-0 items-center justify-center gap-2 rounded-full px-3 py-2.5 text-sm font-semibold transition hover:bg-white/10"
         style={{ background: "var(--glass-soft)", border: "1px solid var(--border)" }}
         onClick={() => void PlayerService.ShowYouTubeMusic()}
       >

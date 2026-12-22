@@ -1,4 +1,5 @@
-import { Music2 } from "lucide-react";
+import { Film, Music2 } from "lucide-react";
+import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { PlayerState } from "../types";
 import { formatTime } from "../lib/format";
 
@@ -11,6 +12,7 @@ interface AlbumCardProps {
 export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
   const duration = player?.durationSec ?? 0;
   const pct = duration > 0 ? Math.min(100, (positionSec / duration) * 100) : 0;
+  const canVideo = Boolean(player?.videoId);
 
   const seek = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!duration) return;
@@ -29,13 +31,22 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
         />
       )}
       <div className="glass relative rounded-[24px] p-4">
-        <div className="aspect-square overflow-hidden rounded-[20px]">
+        <div className="relative aspect-square overflow-hidden rounded-[20px]">
           {player?.cover ? (
             <img src={player.cover} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
           ) : (
             <div className="grid h-full w-full place-items-center" style={{ background: "var(--glass-soft)" }}>
               <Music2 size={56} style={{ color: "var(--text-dim)" }} />
             </div>
+          )}
+          {canVideo && (
+            <button
+              onClick={() => player?.videoId && void PlayerService.OpenVideo(player.videoId)}
+              className="glass-strong absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full"
+              aria-label="Tampilkan video lagu"
+            >
+              <Film size={14} />
+            </button>
           )}
         </div>
 
@@ -57,7 +68,10 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
             aria-valuemax={duration}
             aria-valuenow={positionSec}
           >
-            <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: "var(--text)" }} />
+            <div
+              className="absolute inset-y-0 left-0 rounded-full"
+              style={{ width: `${pct}%`, background: "var(--text)", transition: "width 200ms linear" }}
+            />
           </div>
           <div className="mono mt-2 flex justify-between text-[11px]" style={{ color: "var(--text-muted)" }}>
             <span>{formatTime(positionSec)}</span>

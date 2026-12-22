@@ -40,7 +40,7 @@ export function usePlayer() {
     });
     const tick = window.setInterval(() => {
       setPositionSec(positionAt(anchorRef.current, performance.now()));
-    }, 100);
+    }, 200);
 
     return () => {
       alive = false;

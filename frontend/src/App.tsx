@@ -12,7 +12,12 @@ export default function App() {
   const { palette } = useTheme();
   const { player, lyrics, positionSec, offsetMs, changeOffset } = usePlayer();
   const [view, setView] = useState<View>("home");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("gl-sidebar") !== "closed");
   const hadSong = useRef(false);
+
+  useEffect(() => {
+    localStorage.setItem("gl-sidebar", sidebarOpen ? "open" : "closed");
+  }, [sidebarOpen]);
 
   // Jump to the lyrics screen when a song starts, but keep manual navigation.
   useEffect(() => {
@@ -35,9 +40,11 @@ export default function App() {
     <div className="relative flex h-full flex-col">
       <Background url={palette.background} />
       <div className="relative z-10 flex h-full flex-col">
-        <TitleBar title={player?.title ?? ""} artist={player?.artist ?? ""} />
+        <TitleBar title={player?.title ?? ""} artist={player?.artist ?? ""} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
         <div className="flex min-h-0 flex-1 gap-5 px-5 pb-5">
-          <Sidebar view={view} onNavigate={setView} />
+          <div className={`shrink-0 overflow-hidden transition-[width] duration-300 ${sidebarOpen ? "w-[240px]" : "w-0"}`}>
+            <Sidebar view={view} onNavigate={setView} />
+          </div>
           <main className="min-h-0 min-w-0 flex-1">
             {view === "home" ? (
               <HomeView

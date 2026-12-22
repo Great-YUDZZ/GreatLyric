@@ -4,7 +4,9 @@ package player
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/Great-YUDZZ/GreatLyric/internal/theme"
 	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Snapshot is what the UI asks for on mount.
@@ -34,6 +37,7 @@ type Service struct {
 
 	mu           sync.Mutex
 	last         ytm.State
+	lastLog      time.Time
 	lyricKey     string
 	lyricRes     lyrics.Result
 	view         string
@@ -42,7 +46,12 @@ type Service struct {
 	cover        theme.Palette
 	hasCover     bool
 	palette      theme.Palette
+
+	videoMu  sync.Mutex
+	videoWin *application.WebviewWindow
 }
+
+var videoIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
 func New(ui *application.WebviewWindow, ytmCtl *ytm.Controller, lyricClient *lyrics.Client, offsets *store.Offsets, themeEngine *theme.Engine) *Service {
 	return &Service{ui: ui, ytm: ytmCtl, lyrics: lyricClient, offsets: offsets, theme: themeEngine, view: "home"}
@@ -59,10 +68,14 @@ func (s *Service) OnPlayerState(st ytm.State) {
 	s.mu.Lock()
 	prev := s.last
 	s.last = st
+	shouldLog := !strings.EqualFold(prev.Title, st.Title) || !strings.EqualFold(prev.Artist, st.Artist) || time.Since(s.lastLog) > 5*time.Second
+	if shouldLog {
+		s.lastLog = time.Now()
+	}
 	s.mu.Unlock()
 
-	if !strings.EqualFold(prev.Title, st.Title) || !strings.EqualFold(prev.Artist, st.Artist) {
-		log.Printf("player: %q by %q | %.1f/%.1fs | playing=%v", st.Title, st.Artist, st.PositionSec, st.DurationSec, st.Playing)
+	if shouldLog {
+		log.Printf("player: %q by %q | %.1f/%.1fs | playing=%v | vid=%q", st.Title, st.Artist, st.PositionSec, st.DurationSec, st.Playing, st.VideoID)
 	}
 
 	s.emit("player:state", st)
@@ -244,10 +257,50 @@ func (s *Service) WatchWallpaper() {
 	}()
 }
 
+// OpenVideo shows the song video in a dedicated app window. The YouTube embed
+// iframe is rejected from the wails:// origin, so the watch page is loaded
+// directly instead. No API key or Google Cloud project is needed.
+func (s *Service) OpenVideo(videoID string) error {
+	if !videoIDPattern.MatchString(videoID) {
+		return fmt.Errorf("invalid video id")
+	}
+	target := "https://www.youtube.com/watch?v=" + videoID
+
+	s.videoMu.Lock()
+	defer s.videoMu.Unlock()
+	if s.videoWin != nil {
+		s.videoWin.SetURL(target)
+		s.videoWin.Show()
+		s.videoWin.Focus()
+		return nil
+	}
+	win := application.Get().Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:   "video",
+		Title:  "GreatLyric video",
+		URL:    target,
+		Width:  960,
+		Height: 600,
+	})
+	win.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		s.videoMu.Lock()
+		s.videoWin = nil
+		s.videoMu.Unlock()
+	})
+	s.videoWin = win
+	return nil
+}
+
 // MinimiseWindow minimises the main window.
 func (s *Service) MinimiseWindow() {
 	if s.ui != nil {
 		s.ui.Minimise()
+	}
+}
+
+// ToggleFullscreen toggles fullscreen on the main window.
+func (s *Service) ToggleFullscreen() {
+	if s.ui != nil {
+		s.ui.ToggleFullscreen()
 	}
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, Mic2 } from "lucide-react";
 import type { LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
@@ -14,22 +14,54 @@ interface LyricsStageProps {
 
 export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [shift, setShift] = useState(0);
+  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
 
   const lines = lyrics?.synced ?? [];
-  const active = findActiveLine(lines, positionSec + offsetMs / 1000);
+
+  // After clicking a line, use its timestamp right away instead of waiting
+  // for the player to report the new position.
+  const displayPos = pendingSeek ?? positionSec;
+  const active = findActiveLine(lines, displayPos + offsetMs / 1000);
 
   useEffect(() => {
+    if (pendingSeek === null) return;
+    if (Math.abs(positionSec - pendingSeek) < 1.5) {
+      setPendingSeek(null);
+      return;
+    }
+    const timer = setTimeout(() => setPendingSeek(null), 1500);
+    return () => clearTimeout(timer);
+  }, [positionSec, pendingSeek]);
+
+  useLayoutEffect(() => {
     const el = lineRefs.current[active];
     const viewport = viewportRef.current;
     if (!el || !viewport) {
       setShift(0);
       return;
     }
-    const target = el.offsetTop + el.offsetHeight / 2 - viewport.clientHeight / 2;
+    // Anchor the active line at 44% of the stage height, like the reference.
+    const anchor = viewport.clientHeight * 0.44;
+    const target = el.offsetTop + el.offsetHeight / 2 - anchor;
     setShift(-target);
   }, [active, lines.length]);
+
+  const registerRef = useCallback((index: number, el: HTMLButtonElement | null) => {
+    lineRefs.current[index] = el;
+  }, []);
+
+  const handleSelect = useCallback(
+    (index: number) => {
+      const line = lines[index];
+      if (!line) return;
+      const target = line.timeSec - offsetMs / 1000;
+      setPendingSeek(target);
+      onSeek(target);
+    },
+    [lines, offsetMs, onSeek],
+  );
 
   if (!player?.title) {
     return (
@@ -71,22 +103,67 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       <div ref={viewportRef} className="lyrics-viewport relative mt-4 min-h-0 flex-1 overflow-hidden">
         <div className="lyrics-track absolute inset-x-0 top-0 px-1" style={{ transform: `translateY(${shift}px)` }}>
           {lines.map((line, i) => (
-            <p
+            <LyricRow
               key={`${line.timeSec}-${i}`}
-              ref={(el) => {
-                lineRefs.current[i] = el;
-              }}
-              onClick={() => onSeek(line.timeSec - offsetMs / 1000)}
-              className={`lyric-line cursor-pointer ${i === active ? "active" : i < active ? "past" : ""}`}
-            >
-              {line.text}
-            </p>
+              text={line.text}
+              index={i}
+              active={active}
+              onSelect={handleSelect}
+              registerRef={registerRef}
+            />
           ))}
         </div>
       </div>
     </div>
   );
 }
+
+interface LyricRowProps {
+  text: string;
+  index: number;
+  active: number;
+  onSelect: (index: number) => void;
+  registerRef: (index: number, el: HTMLButtonElement | null) => void;
+}
+
+// Memoised so the 5x/second position updates do not re-render every row.
+const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registerRef }: LyricRowProps) {
+  const isActive = index === active;
+  const dist = active >= 0 ? Math.abs(index - active) : index;
+  const visible = dist <= 4;
+  const blurPx = isActive ? 0 : Math.min(4.5, dist * 1.15);
+  const opacity = isActive ? 1 : Math.max(0.12, 0.72 - dist * 0.14);
+  const scale = isActive ? 1 : Math.max(0.8, 0.96 - dist * 0.038);
+
+  return (
+    <button
+      ref={(el) => registerRef(index, el)}
+      onClick={() => onSelect(index)}
+      className="group relative block w-full text-center font-display tracking-[-0.02em] motion-reduce:transition-none"
+      style={{
+        padding: "10px 0",
+        fontSize: "clamp(20px, 2.2vw, 32px)",
+        lineHeight: 1.22,
+        opacity: visible ? opacity : 0,
+        filter: blurPx > 0 ? `blur(${blurPx.toFixed(2)}px)` : "none",
+        transform: `scale(${scale.toFixed(3)})`,
+        pointerEvents: visible ? "auto" : "none",
+        color: isActive ? "var(--text)" : "var(--text-muted)",
+        fontWeight: isActive ? 800 : 700,
+        // Blur is intentionally not transitioned: animating it on many rows
+        // at once is the main jank source in WebKitGTK.
+        transition: "opacity 500ms ease, transform 500ms ease, color 500ms ease",
+      }}
+    >
+      {text}
+      <span
+        aria-hidden="true"
+        className="absolute bottom-0 left-1/2 block h-px w-12 -translate-x-1/2 rounded-full transition-opacity duration-500"
+        style={{ background: "var(--text)", opacity: isActive ? 0.65 : 0 }}
+      />
+    </button>
+  );
+});
 
 function StageLabel() {
   return (

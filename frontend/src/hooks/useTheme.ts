@@ -33,7 +33,7 @@ export function useTheme() {
     root.style.setProperty("--h", String(Math.round(palette.hue)));
     root.style.setProperty("--s", `${Math.round((palette.saturation ?? 0.28) * 100)}%`);
     // Auto contrast: a bright visual source switches to dark text on light glass.
-    root.dataset.theme = (palette.luminance ?? 0.5) > 0.45 ? "light" : "dark";
+    root.dataset.theme = (palette.luminance ?? 0.5) > 0.62 ? "light" : "dark";
   }, [palette]);
 
   return { palette };
