@@ -28,6 +28,7 @@ export function usePlayer() {
           positionSec: st.positionSec || 0,
           playing: st.playing,
           durationSec: st.durationSec || 0,
+          kind: st.kind,
         },
         performance.now(),
       );
@@ -100,6 +101,8 @@ export function usePlayer() {
     [player?.title, player?.artist, offsetMs],
   );
 
+  const getPosition = useCallback(() => clockRef.current.position, []);
+
   // Seek writes the target into the clock immediately, then asks the player.
   const seek = useCallback((sec: number) => {
     const clock = clockRef.current;
@@ -108,5 +111,5 @@ export function usePlayer() {
     void PlayerService.Seek(Math.max(0, sec));
   }, []);
 
-  return { player, lyrics, positionSec, offsetMs, changeOffset, seek };
+  return { player, lyrics, positionSec, getPosition, offsetMs, changeOffset, seek };
 }

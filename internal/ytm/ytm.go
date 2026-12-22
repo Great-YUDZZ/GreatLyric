@@ -168,6 +168,9 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		log.Printf("ytm: seek requested=%.2f actual=%.2f paused=%v", st.Requested, st.Actual, st.SeekPaused)
 		return
 	}
+	if st.Kind == "seeked" {
+		log.Printf("ytm: seeked actual=%.2f playing=%v", st.PositionSec, st.Playing)
+	}
 	c.mu.Lock()
 	c.last = st
 	c.lastMsgAt = time.Now()
@@ -219,6 +222,11 @@ func (c *Controller) seekJS(sec float64) string {
 	return fmt.Sprintf(`(function(){
   var v=document.querySelector('video');
   if(!v){return;}
+  if(!v.__greatlyricBound){
+    v.addEventListener('seeked',function(){
+      if(window.__greatlyricTick){window.__greatlyricTick('seeked');}
+    },{once:true});
+  }
   v.currentTime=%f;
   setTimeout(function(){
     try{
@@ -276,8 +284,18 @@ const probeJS = `(function () {
   var nextSels = ['ytmusic-player-bar yt-icon-button.next-button', '.next-button'];
   var prevSels = ['ytmusic-player-bar yt-icon-button.previous-button', '.previous-button'];
 
-  window.__greatlyricTick = function () {
+  var bindVideo = function (v) {
+    if (!v || v.__greatlyricBound) { return; }
+    v.__greatlyricBound = true;
+    v.addEventListener('seeked', function () { window.__greatlyricTick('seeked'); });
+    v.addEventListener('play', function () { window.__greatlyricTick('event'); });
+    v.addEventListener('pause', function () { window.__greatlyricTick('event'); });
+    v.addEventListener('playing', function () { window.__greatlyricTick('event'); });
+  };
+
+  window.__greatlyricTick = function (kind) {
     var v = document.querySelector('video');
+    bindVideo(v);
     var ms = navigator.mediaSession;
     var md = ms && ms.metadata;
     var art = null;
@@ -285,6 +303,7 @@ const probeJS = `(function () {
       art = md.artwork[md.artwork.length - 1].src;
     }
     post({
+      kind: kind || '',
       title: md ? md.title : null,
       artist: md ? md.artist : null,
       album: md ? md.album : null,

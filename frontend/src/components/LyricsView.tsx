@@ -7,6 +7,7 @@ interface LyricsViewProps {
   player: PlayerState | null;
   lyrics: LyricsResult | null;
   positionSec: number;
+  getPosition: () => number;
   offsetMs: number;
   onChangeOffset: (deltaMs: number) => void;
   onSeek: (sec: number) => void;
@@ -17,7 +18,7 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { player, lyrics, positionSec, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-5">
@@ -32,11 +33,11 @@ export function LyricsView(props: LyricsViewProps) {
           onPrevious={onPrevious}
         />
       </section>
-      <section className="glass min-h-0 rounded-[28px] p-7">
+      <section className="glass-stage min-h-0 rounded-[28px] p-7">
         <LyricsStage
           lyrics={lyrics}
           player={player}
-          positionSec={positionSec}
+          getPosition={getPosition}
           offsetMs={offsetMs}
           onSeek={onSeek}
           onOpenYouTube={onOpenYouTube}

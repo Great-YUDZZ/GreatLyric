@@ -68,4 +68,31 @@ describe("PlayerClock", () => {
     c.applySnapshot(snap(50, true, "b::u"), 100);
     expect(c.position).toBe(50);
   });
+
+  it("snaps immediately on an authoritative seeked snapshot", () => {
+    const c = new PlayerClock();
+    c.applySnapshot(snap(10), 0);
+    c.seek(83, 1000);
+    c.applySnapshot({ ...snap(83.6), kind: "seeked" }, 1080);
+    expect(c.position).toBe(83.6);
+  });
+
+  it("snaps when a settled post-seek snapshot arrives ahead of the target", () => {
+    const c = new PlayerClock();
+    c.applySnapshot(snap(10), 0);
+    c.seek(83, 1000);
+    c.applySnapshot(snap(83.65), 1400);
+    expect(c.position).toBe(83.65);
+  });
+
+  it("holds position while waiting for seeked confirmation so it does not run ahead", () => {
+    const c = new PlayerClock();
+    c.applySnapshot(snap(10, true), 0);
+    c.seek(27.19, 1000);
+    c.advance(0.8);
+    expect(c.position).toBe(27.19);
+    c.applySnapshot({ ...snap(27.19, true), kind: "seeked" }, 1800);
+    c.advance(0.5);
+    expect(c.position).toBeCloseTo(27.69, 2);
+  });
 });

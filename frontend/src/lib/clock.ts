@@ -6,6 +6,7 @@ export interface ClockSnapshot {
   positionSec: number;
   playing: boolean;
   durationSec: number;
+  kind?: string;
 }
 
 const HARD_RESET = 0.45; // seconds of drift before a snapshot wins outright
@@ -40,13 +41,30 @@ export class PlayerClock {
     const server = s.positionSec || 0;
     if (isNewTrack) {
       this.seekTarget = null;
+      this.lastSeekAt = -Infinity;
+      this.position = server;
+      return;
+    }
+
+    // Authoritative post-seek confirmation directly from <video> seeked event.
+    // Snap immediately so lyrics stay locked to the actual audio position.
+    if (s.kind === "seeked") {
+      this.seekTarget = null;
+      this.lastSeekAt = -Infinity;
       this.position = server;
       return;
     }
 
     const sinceSeek = nowMs - this.lastSeekAt;
     if (this.seekTarget !== null) {
-      if (Math.abs(server - this.seekTarget) < SEEK_SETTLE || sinceSeek > SEEK_GIVE_UP_MS) {
+      const settled = Math.abs(server - this.seekTarget) < SEEK_SETTLE;
+      if (settled) {
+        this.seekTarget = null;
+        this.lastSeekAt = -Infinity;
+        this.position = server;
+        return;
+      }
+      if (sinceSeek > SEEK_GIVE_UP_MS) {
         this.seekTarget = null;
       } else {
         // The player has not caught up yet; keep the optimistic position.
@@ -74,7 +92,7 @@ export class PlayerClock {
 
   /** advance moves the clock by dt seconds while playing. */
   advance(dtSec: number): void {
-    if (!this.playing) return;
+    if (!this.playing || this.seekTarget !== null) return;
     const next = this.position + dtSec;
     this.position = this.duration > 0 ? Math.min(this.duration, next) : next;
   }

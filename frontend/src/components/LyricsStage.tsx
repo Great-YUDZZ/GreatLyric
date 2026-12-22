@@ -1,54 +1,85 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ExternalLink, Mic2 } from "lucide-react";
+import { ExternalLink, LocateFixed, Mic2 } from "lucide-react";
 import type { LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
 
 interface LyricsStageProps {
   lyrics: LyricsResult | null;
   player: PlayerState | null;
-  positionSec: number;
+  getPosition: () => number;
   offsetMs: number;
   onSeek: (sec: number) => void;
   onOpenYouTube: () => void;
 }
 
-export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
+const ANCHOR = 0.44;
+
+export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const shiftRef = useRef(0);
   const animRef = useRef<number | null>(null);
+  const lastProgrammatic = useRef(0);
   const lastClickAt = useRef(0);
-  const [shift, setShift] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const [padY, setPadY] = useState(0);
+  const [active, setActive] = useState(-1);
+  const [browseFocus, setBrowseFocus] = useState(-1);
 
   const lines = lyrics?.synced ?? [];
-  const active = findActiveLine(lines, positionSec + offsetMs / 1000);
 
-  // Short, immediate tween for the scroll. It starts on the same frame as the
-  // click, so there is motion but no visible delay.
-  const animateShift = (target: number, duration = 360) => {
+  // Poll the live clock at 10 Hz and only re-render when the line changes.
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      if (now - last >= 100) {
+        last = now;
+        const index = findActiveLine(lines, getPosition() + offsetMs / 1000);
+        setActive((prev) => (prev === index ? prev : index));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [lines, offsetMs, getPosition]);
+
+  // Keep enough padding to center the first and last line.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const update = () => setPadY(vp.clientHeight * ANCHOR);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(vp);
+    return () => observer.disconnect();
+  }, []);
+
+  // Animate scrollTop so the target line lands at the anchor position.
+  const animateScroll = useCallback((target: number, duration: number) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
     if (animRef.current !== null) {
       cancelAnimationFrame(animRef.current);
       animRef.current = null;
     }
-    const from = shiftRef.current;
+    const from = vp.scrollTop;
     const delta = target - from;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (Math.abs(delta) < 1 || reduced) {
-      shiftRef.current = target;
-      setShift(target);
+      lastProgrammatic.current = performance.now();
+      vp.scrollTop = target;
       return;
     }
     const start = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
-      const value = from + delta * eased;
-      shiftRef.current = value;
-      setShift(value);
+      lastProgrammatic.current = performance.now();
+      vp.scrollTop = from + delta * eased;
       animRef.current = p < 1 ? requestAnimationFrame(step) : null;
     };
     animRef.current = requestAnimationFrame(step);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -56,20 +87,46 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     };
   }, []);
 
+  // Follow the active line unless the user is browsing the lyrics.
   useLayoutEffect(() => {
+    if (!following) return;
     const el = lineRefs.current[active];
-    const viewport = viewportRef.current;
-    if (!el || !viewport) {
-      animateShift(0);
-      return;
-    }
-    // Anchor the active line at 44% of the stage height, like the reference.
-    const anchor = viewport.clientHeight * 0.44;
-    const target = -(el.offsetTop + el.offsetHeight / 2 - anchor);
-    // A click should land quickly; automatic line changes can glide longer.
+    const vp = viewportRef.current;
+    if (!el || !vp) return;
+    const target = el.offsetTop + el.offsetHeight / 2 - vp.clientHeight * ANCHOR;
     const quick = performance.now() - lastClickAt.current < 300;
-    animateShift(target, quick ? 170 : 360);
-  }, [active, lines.length]);
+    animateScroll(Math.max(0, target), quick ? 170 : 360);
+  }, [active, lines.length, following, animateScroll]);
+
+  const userTookOver = useCallback(() => setFollowing(false), []);
+
+  // While browsing, the sharp line is the one nearest the anchor in the
+  // viewport, not the one that is playing.
+  const updateBrowseFocus = useCallback(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const anchor = vp.scrollTop + vp.clientHeight * ANCHOR;
+    let best = -1;
+    let bestDist = Infinity;
+    lineRefs.current.forEach((el, i) => {
+      if (!el) return;
+      const center = el.offsetTop + el.offsetHeight / 2;
+      const dist = Math.abs(center - anchor);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    });
+    setBrowseFocus((prev) => (prev === best ? prev : best));
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    // Scroll events caused by our own animation must not stop following.
+    if (performance.now() - lastProgrammatic.current > 150) {
+      setFollowing(false);
+      updateBrowseFocus();
+    }
+  }, [updateBrowseFocus]);
 
   const registerRef = useCallback((index: number, el: HTMLButtonElement | null) => {
     lineRefs.current[index] = el;
@@ -80,6 +137,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       const line = lines[index];
       if (!line) return;
       lastClickAt.current = performance.now();
+      setFollowing(true);
       onSeek(line.timeSec - offsetMs / 1000);
     },
     [lines, offsetMs, onSeek],
@@ -122,19 +180,41 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
   return (
     <div className="flex h-full min-h-0 flex-col">
       <StageLabel />
-      <div ref={viewportRef} className="lyrics-viewport relative mt-4 min-h-0 flex-1 overflow-hidden">
-        <div className="lyrics-track absolute inset-x-0 top-0 px-1" style={{ transform: `translateY(${shift}px)` }}>
-          {lines.map((line, i) => (
-            <LyricRow
-              key={`${line.timeSec}-${i}`}
-              text={line.text}
-              index={i}
-              active={active}
-              onSelect={handleSelect}
-              registerRef={registerRef}
-            />
-          ))}
+      <div className="relative mt-4 min-h-0 flex-1">
+        <div
+          ref={viewportRef}
+          onScroll={handleScroll}
+          onWheel={userTookOver}
+          onTouchMove={userTookOver}
+          onKeyDown={userTookOver}
+          tabIndex={0}
+          className="lyrics-viewport h-full overflow-y-auto overscroll-contain outline-none"
+        >
+          <div className="relative px-1" style={{ paddingTop: padY, paddingBottom: padY }}>
+            {lines.map((line, i) => (
+              <LyricRow
+                key={`${line.timeSec}-${i}`}
+                text={line.text}
+                index={i}
+                active={active}
+                focus={following ? active : browseFocus}
+                browsing={!following}
+                onSelect={handleSelect}
+                registerRef={registerRef}
+              />
+            ))}
+          </div>
         </div>
+
+        {!following && (
+          <button
+            onClick={() => setFollowing(true)}
+            className="glass-strong absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
+          >
+            <LocateFixed size={13} />
+            Sync ke lirik
+          </button>
+        )}
       </div>
     </div>
   );
@@ -144,18 +224,23 @@ interface LyricRowProps {
   text: string;
   index: number;
   active: number;
+  focus: number;
+  browsing: boolean;
   onSelect: (index: number) => void;
   registerRef: (index: number, el: HTMLButtonElement | null) => void;
 }
 
-// Memoised so the 5x/second position updates do not re-render every row.
-const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registerRef }: LyricRowProps) {
-  const isActive = index === active;
-  const dist = active >= 0 ? Math.abs(index - active) : index;
-  const visible = dist <= 4;
-  const blurPx = isActive ? 0 : Math.min(4.5, dist * 1.15);
-  const opacity = isActive ? 1 : Math.max(0.12, 0.72 - dist * 0.14);
-  const scale = isActive ? 1 : Math.max(0.8, 0.96 - dist * 0.038);
+// Memoised so the 10 Hz position updates do not re-render every row.
+const LyricRow = memo(function LyricRow({ text, index, active, focus, browsing, onSelect, registerRef }: LyricRowProps) {
+  const isFocus = index === focus;
+  const isPlayingLine = index === active;
+  const dist = focus >= 0 ? Math.abs(index - focus) : index;
+  // While browsing, keep the blurred look but never hide lines: scrolling
+  // reveals them.
+  const visible = browsing || dist <= 5;
+  const blurPx = isFocus ? 0 : Math.min(4.5, dist * 1.15);
+  const opacity = isFocus ? 1 : Math.max(0.12, 0.72 - dist * 0.14);
+  const scale = isFocus ? 1 : Math.max(0.8, 0.96 - dist * 0.038);
 
   return (
     <button
@@ -170,10 +255,8 @@ const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registe
         filter: blurPx > 0 ? `blur(${blurPx.toFixed(2)}px)` : "none",
         transform: `scale(${scale.toFixed(3)})`,
         pointerEvents: visible ? "auto" : "none",
-        color: isActive ? "var(--text)" : "var(--text-muted)",
-        fontWeight: isActive ? 800 : 700,
-        // Blur is intentionally not transitioned: animating it on many rows
-        // at once is the main jank source in WebKitGTK.
+        color: isFocus ? "var(--text)" : "var(--text-muted)",
+        fontWeight: isFocus ? 800 : 700,
         transition: "opacity 200ms ease, transform 200ms ease, color 200ms ease",
       }}
     >
@@ -181,7 +264,7 @@ const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registe
       <span
         aria-hidden="true"
         className="absolute bottom-0 left-1/2 block h-px w-12 -translate-x-1/2 rounded-full transition-opacity duration-500"
-        style={{ background: "var(--text)", opacity: isActive ? 0.65 : 0 }}
+        style={{ background: "var(--text)", opacity: isPlayingLine ? 0.65 : 0 }}
       />
     </button>
   );

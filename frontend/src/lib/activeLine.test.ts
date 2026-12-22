@@ -25,4 +25,9 @@ describe("findActiveLine", () => {
   it("handles an empty list", () => {
     expect(findActiveLine([], 10)).toBe(-1);
   });
+
+  it("tolerates floating point rounding right on a boundary", () => {
+    expect(findActiveLine(lines, 10 - 1e-12)).toBe(0);
+    expect(findActiveLine(lines, 20 - 0.1 + 0.1)).toBe(1);
+  });
 });
