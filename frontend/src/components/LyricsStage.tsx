@@ -18,24 +18,9 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
   const shiftRef = useRef(0);
   const animRef = useRef<number | null>(null);
   const [shift, setShift] = useState(0);
-  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
 
   const lines = lyrics?.synced ?? [];
-
-  // After clicking a line, use its timestamp right away instead of waiting
-  // for the player to report the new position.
-  const displayPos = pendingSeek ?? positionSec;
-  const active = findActiveLine(lines, displayPos + offsetMs / 1000);
-
-  useEffect(() => {
-    if (pendingSeek === null) return;
-    if (Math.abs(positionSec - pendingSeek) < 1.5) {
-      setPendingSeek(null);
-      return;
-    }
-    const timer = setTimeout(() => setPendingSeek(null), 4000);
-    return () => clearTimeout(timer);
-  }, [positionSec, pendingSeek]);
+  const active = findActiveLine(lines, positionSec + offsetMs / 1000);
 
   // Short, immediate tween for the scroll. It starts on the same frame as the
   // click, so there is motion but no visible delay.
@@ -93,7 +78,6 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       const line = lines[index];
       if (!line) return;
       const target = line.timeSec - offsetMs / 1000;
-      setPendingSeek(target);
       onSeek(target);
     },
     [lines, offsetMs, onSeek],

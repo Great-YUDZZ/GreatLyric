@@ -10,7 +10,7 @@ import { useTheme } from "./hooks/useTheme";
 
 export default function App() {
   const { palette } = useTheme();
-  const { player, lyrics, positionSec, offsetMs, changeOffset } = usePlayer();
+  const { player, lyrics, positionSec, offsetMs, changeOffset, seek } = usePlayer();
   const [view, setView] = useState<View>("home");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("gl-sidebar") !== "closed");
   const hadSong = useRef(false);
@@ -61,7 +61,7 @@ export default function App() {
                 positionSec={positionSec}
                 offsetMs={offsetMs}
                 onChangeOffset={(delta) => void changeOffset(delta)}
-                onSeek={(sec) => void PlayerService.Seek(sec)}
+                onSeek={seek}
                 onPlayPause={playPause}
                 onNext={() => void PlayerService.Next()}
                 onPrevious={() => void PlayerService.Previous()}

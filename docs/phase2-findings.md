@@ -74,11 +74,13 @@ Backend:
     reimplemented that in `LyricsStage` without GSAP. Rows are memoised so the
     5 Hz position updates do not re-render all of them, and the blur is not
     transitioned because animating it on many rows is the main jank source.
-13. **Optimistic seek on line click.** Clicking a lyric sets the target
-    position locally before the backend confirms, so the active line changes
-    immediately. The scroll uses a 360 ms requestAnimationFrame tween with
-    ease-out instead of a CSS transition, which removes both the perceived
-    delay and the motionless snap.
+13. **Smooth clock and optimistic seek, ported from constellation-lyrics.**
+    Their `useClockSync` keeps the position in a ref, advances it every frame
+    and slews toward backend snapshots (22% of the drift, hard reset only above
+    0.45 s). Our `usePlayer` now does the same. Clicking a lyric writes the
+    target into the clock before calling `Seek`, so the active line changes
+    immediately, and stale snapshots are ignored for 1.2 s after a seek. The
+    scroll itself is a 360 ms requestAnimationFrame tween with ease-out.
 
 ## Verification
 
