@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as lyrics$0 from "../../../../Great-YUDZZ/GreatLyric/internal/lyrics/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as store$0 from "../../../../Great-YUDZZ/GreatLyric/internal/store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as theme$0 from "../../../../Great-YUDZZ/GreatLyric/internal/theme/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -20,6 +23,8 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "lyrics:loaded": lyrics$0.Result;
             "player:state": ytm$0.State;
+            "playlist:contents": ytm$0.PlaylistContents;
+            "playlists:changed": store$0.Playlist[] | null;
             "theme:changed": theme$0.Palette;
         }
     }

@@ -6,10 +6,21 @@
 import * as lyrics$0 from "../lyrics/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as theme$0 from "../theme/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as ytm$0 from "../ytm/models.js";
+
+/**
+ * GoogleStatus reports whether OAuth credentials and a token are available.
+ */
+export interface GoogleStatus {
+    "configured": boolean;
+    "authorized": boolean;
+}
 
 /**
  * Snapshot is what the UI asks for on mount.
@@ -19,4 +30,5 @@ export interface Snapshot {
     "lyrics": lyrics$0.Result;
     "theme": theme$0.Palette;
     "offsetMs": number;
+    "playlists": store$0.Playlist[] | null;
 }

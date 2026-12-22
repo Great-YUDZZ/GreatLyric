@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/image v0.49.0
+	golang.org/x/oauth2 v0.38.0
 )
 
 require (

@@ -1,0 +1,407 @@
+// Package google handles the OAuth flow and the YouTube Data API calls used to
+// list the playlists of the signed-in account. Credentials and tokens live
+// outside the repository.
+package google
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+
+	"golang.org/x/oauth2"
+)
+
+const youtubeReadonlyScope = "https://www.googleapis.com/auth/youtube.readonly"
+
+// Endpoint is Google's OAuth 2.0 endpoint.
+var Endpoint = oauth2.Endpoint{
+	AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
+	TokenURL: "https://oauth2.googleapis.com/token",
+}
+
+// Credentials is the OAuth desktop client pair from Google Cloud Console.
+type Credentials struct {
+	ClientID     string `json:"clientId"`
+	ClientSecret string `json:"clientSecret"`
+}
+
+// LoadCredentials reads the desktop client credentials. Environment variables
+// GREATLYRIC_GOOGLE_CLIENT_ID and GREATLYRIC_GOOGLE_CLIENT_SECRET win when set.
+func LoadCredentials(path string) (Credentials, error) {
+	var c Credentials
+	if id := strings.TrimSpace(os.Getenv("GREATLYRIC_GOOGLE_CLIENT_ID")); id != "" {
+		c.ClientID = id
+		c.ClientSecret = os.Getenv("GREATLYRIC_GOOGLE_CLIENT_SECRET")
+		return c, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return c, fmt.Errorf("kredensial Google belum ada di %s", path)
+	}
+	if err := json.Unmarshal(data, &c); err != nil {
+		return c, fmt.Errorf("kredensial Google tidak valid: %w", err)
+	}
+	if c.ClientID == "" {
+		return c, errors.New("clientId kosong")
+	}
+	return c, nil
+}
+
+// TokenStore persists the OAuth token with owner-only permissions.
+type TokenStore struct {
+	path string
+	mu   sync.Mutex
+}
+
+func NewTokenStore(path string) *TokenStore {
+	return &TokenStore{path: path}
+}
+
+func (t *TokenStore) Load() (*oauth2.Token, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	data, err := os.ReadFile(t.path)
+	if err != nil {
+		return nil, err
+	}
+	var tok oauth2.Token
+	if err := json.Unmarshal(data, &tok); err != nil {
+		return nil, err
+	}
+	return &tok, nil
+}
+
+func (t *TokenStore) Save(tok *oauth2.Token) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.saveLocked(tok)
+}
+
+func (t *TokenStore) saveLocked(tok *oauth2.Token) error {
+	if err := os.MkdirAll(filepath.Dir(t.path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(tok, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := t.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, t.path)
+}
+
+// Manager owns the OAuth config and the API client.
+type Manager struct {
+	creds  Credentials
+	tokens *TokenStore
+	cfg    *oauth2.Config
+
+	// Test seams.
+	HTTPClient *http.Client
+	APIBaseURL string
+}
+
+func NewManager(creds Credentials, tokens *TokenStore) *Manager {
+	return &Manager{
+		creds:  creds,
+		tokens: tokens,
+		cfg: &oauth2.Config{
+			ClientID:     creds.ClientID,
+			ClientSecret: creds.ClientSecret,
+			Endpoint:     Endpoint,
+			Scopes:       []string{youtubeReadonlyScope},
+		},
+		APIBaseURL: "https://www.googleapis.com/youtube/v3",
+	}
+}
+
+// Authorized reports whether a stored token exists.
+func (m *Manager) Authorized() bool {
+	tok, err := m.tokens.Load()
+	return err == nil && tok != nil && (tok.RefreshToken != "" || tok.AccessToken != "")
+}
+
+// Authorize runs the loopback OAuth flow in the system browser and stores the
+// resulting token.
+func (m *Manager) Authorize(ctx context.Context) error {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	cfg := *m.cfg
+	cfg.RedirectURL = fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
+
+	state := randomString(16)
+	verifier := oauth2.GenerateVerifier()
+	authURL := cfg.AuthCodeURL(state,
+		oauth2.AccessTypeOffline,
+		oauth2.S256ChallengeOption(verifier),
+		oauth2.SetAuthURLParam("prompt", "consent"),
+	)
+
+	codeCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth2callback", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("state") != state {
+			http.Error(w, "state tidak cocok", http.StatusBadRequest)
+			errCh <- errors.New("state tidak cocok")
+			return
+		}
+		if e := q.Get("error"); e != "" {
+			http.Error(w, e, http.StatusBadRequest)
+			errCh <- fmt.Errorf("oauth: %s", e)
+			return
+		}
+		code := q.Get("code")
+		if code == "" {
+			http.Error(w, "code kosong", http.StatusBadRequest)
+			errCh <- errors.New("code kosong")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, `<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#141019;color:#fff;font-family:sans-serif"><div style="text-align:center"><h2>GreatLyric terhubung</h2><p>Kamu bisa menutup tab ini dan kembali ke aplikasi.</p></div></body></html>`)
+		codeCh <- code
+	})
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Shutdown(context.Background()) }()
+
+	if err := openBrowser(authURL); err != nil {
+		return fmt.Errorf("tidak bisa membuka browser: %w", err)
+	}
+
+	select {
+	case code := <-codeCh:
+		tok, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+		if err != nil {
+			return err
+		}
+		return m.tokens.Save(tok)
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func openBrowser(target string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", target).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
+	default:
+		return exec.Command("xdg-open", target).Start()
+	}
+}
+
+func randomString(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "state"
+	}
+	return hex.EncodeToString(b)
+}
+
+// persistSource saves refreshed tokens back to disk.
+type persistSource struct {
+	base   oauth2.TokenSource
+	tokens *TokenStore
+	last   *oauth2.Token
+}
+
+func (p *persistSource) Token() (*oauth2.Token, error) {
+	tok, err := p.base.Token()
+	if err != nil {
+		return nil, err
+	}
+	if p.last == nil || tok.AccessToken != p.last.AccessToken {
+		_ = p.tokens.Save(tok)
+		p.last = tok
+	}
+	return tok, nil
+}
+
+func (m *Manager) client(ctx context.Context) (*http.Client, error) {
+	if m.HTTPClient != nil {
+		return m.HTTPClient, nil
+	}
+	tok, err := m.tokens.Load()
+	if err != nil {
+		return nil, errors.New("belum terhubung ke akun Google")
+	}
+	src := &persistSource{base: m.cfg.TokenSource(ctx, tok), tokens: m.tokens, last: tok}
+	return oauth2.NewClient(ctx, src), nil
+}
+
+// PlaylistSummary is one playlist of the signed-in account.
+type PlaylistSummary struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	ItemCount   int      `json:"itemCount"`
+	CoverURL    string   `json:"coverUrl"`
+	ItemCovers  []string `json:"itemCovers"`
+}
+
+type thumb struct {
+	URL string `json:"url"`
+}
+
+type playlistsResponse struct {
+	NextPageToken string `json:"nextPageToken"`
+	Items         []struct {
+		ID      string `json:"id"`
+		Snippet struct {
+			Title       string `json:"title"`
+			Description string `json:"description"`
+			Thumbnails  struct {
+				Default thumb `json:"default"`
+				Medium  thumb `json:"medium"`
+				High    thumb `json:"high"`
+			} `json:"thumbnails"`
+		} `json:"snippet"`
+		ContentDetails struct {
+			ItemCount int `json:"itemCount"`
+		} `json:"contentDetails"`
+	} `json:"items"`
+}
+
+// ListAccountPlaylists returns every playlist of the signed-in account.
+func (m *Manager) ListAccountPlaylists(ctx context.Context) ([]PlaylistSummary, error) {
+	client, err := m.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []PlaylistSummary
+	pageToken := ""
+	for {
+		q := url.Values{}
+		q.Set("part", "snippet,contentDetails")
+		q.Set("mine", "true")
+		q.Set("maxResults", "50")
+		if pageToken != "" {
+			q.Set("pageToken", pageToken)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.APIBaseURL, "/")+"/playlists?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		var page playlistsResponse
+		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("youtube api: %s", resp.Status)
+		}
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		for _, it := range page.Items {
+			cover := it.Snippet.Thumbnails.High.URL
+			if cover == "" {
+				cover = it.Snippet.Thumbnails.Medium.URL
+			}
+			if cover == "" {
+				cover = it.Snippet.Thumbnails.Default.URL
+			}
+			out = append(out, PlaylistSummary{
+				ID:          it.ID,
+				Title:       it.Snippet.Title,
+				Description: it.Snippet.Description,
+				ItemCount:   it.ContentDetails.ItemCount,
+				CoverURL:    cover,
+			})
+		}
+		if page.NextPageToken == "" {
+			break
+		}
+		pageToken = page.NextPageToken
+	}
+
+	// YouTube Music draws a 2x2 mosaic of the first tracks for generated
+	// covers, while the API returns one thumbnail. Fetch the first items so
+	// the UI can rebuild the same mosaic.
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i := range out {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			out[i].ItemCovers = m.firstItemCovers(ctx, client, out[i].ID)
+		}(i)
+	}
+	wg.Wait()
+	return out, nil
+}
+
+type playlistItemsResponse struct {
+	Items []struct {
+		Snippet struct {
+			Thumbnails struct {
+				Default thumb `json:"default"`
+				Medium  thumb `json:"medium"`
+			} `json:"thumbnails"`
+		} `json:"snippet"`
+	} `json:"items"`
+}
+
+// firstItemCovers returns up to four thumbnails of the playlist's first tracks.
+func (m *Manager) firstItemCovers(ctx context.Context, client *http.Client, playlistID string) []string {
+	q := url.Values{}
+	q.Set("part", "snippet")
+	q.Set("playlistId", playlistID)
+	q.Set("maxResults", "4")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.APIBaseURL, "/")+"/playlistItems?"+q.Encode(), nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var page playlistItemsResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page); err != nil {
+		return nil
+	}
+	var out []string
+	for _, it := range page.Items {
+		u := it.Snippet.Thumbnails.Medium.URL
+		if u == "" {
+			u = it.Snippet.Thumbnails.Default.URL
+		}
+		if u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}

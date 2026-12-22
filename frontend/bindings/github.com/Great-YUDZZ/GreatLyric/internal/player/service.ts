@@ -12,11 +12,38 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as google$0 from "../google/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as ytm$0 from "../ytm/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AddPlaylist saves a playlist from a YouTube Music link or a raw list ID.
+ */
+export function AddPlaylist(name: string, linkOrID: string): $CancellablePromise<void> {
+    return $Call.ByID(738733431, name, linkOrID);
+}
+
+/**
+ * ConnectGoogle opens the browser for the OAuth consent flow.
+ */
+export function ConnectGoogle(): $CancellablePromise<void> {
+    return $Call.ByID(3590166207);
+}
+
+/**
+ * DeletePlaylist removes a saved playlist.
+ */
+export function DeletePlaylist(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1560097379, id);
+}
 
 /**
  * GetOffset returns the saved lyric offset in milliseconds for a song.
@@ -26,10 +53,38 @@ export function GetOffset(title: string, artist: string): $CancellablePromise<nu
 }
 
 /**
+ * GetPlaylistContents returns the last scan of a playlist, if any.
+ */
+export function GetPlaylistContents(id: string): $CancellablePromise<ytm$0.PlaylistContents | null> {
+    return $Call.ByID(4002657242, id);
+}
+
+/**
+ * GoogleStatus returns the connection state for the account integration.
+ */
+export function GoogleStatus(): $CancellablePromise<$models.GoogleStatus> {
+    return $Call.ByID(2224622283);
+}
+
+/**
  * HideYouTubeMusic hides the YouTube Music window again.
  */
 export function HideYouTubeMusic(): $CancellablePromise<void> {
     return $Call.ByID(2647452682);
+}
+
+/**
+ * ListAccountPlaylists returns the playlists of the signed-in account.
+ */
+export function ListAccountPlaylists(): $CancellablePromise<google$0.PlaylistSummary[] | null> {
+    return $Call.ByID(3938067428);
+}
+
+/**
+ * ListPlaylists returns the saved playlists.
+ */
+export function ListPlaylists(): $CancellablePromise<store$0.Playlist[] | null> {
+    return $Call.ByID(794155121);
 }
 
 /**
@@ -54,10 +109,31 @@ export function OnPlayerState(st: ytm$0.State): $CancellablePromise<void> {
 }
 
 /**
+ * OnPlaylistContents stores a scanned playlist and notifies the UI.
+ */
+export function OnPlaylistContents(pc: ytm$0.PlaylistContents): $CancellablePromise<void> {
+    return $Call.ByID(2830358795, pc);
+}
+
+/**
  * PlayPause toggles playback.
  */
 export function PlayPause(): $CancellablePromise<void> {
     return $Call.ByID(2351524326);
+}
+
+/**
+ * PlayPlaylist starts a playlist in the hidden YouTube Music window.
+ */
+export function PlayPlaylist(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1070443618, id);
+}
+
+/**
+ * PlayPlaylistItem plays one track from a playlist.
+ */
+export function PlayPlaylistItem(videoID: string, playlistID: string): $CancellablePromise<void> {
+    return $Call.ByID(2740129497, videoID, playlistID);
 }
 
 /**
@@ -79,6 +155,13 @@ export function PublishInitialTheme(): $CancellablePromise<void> {
  */
 export function Quit(): $CancellablePromise<void> {
     return $Call.ByID(3254921737);
+}
+
+/**
+ * RenamePlaylist changes the display name of a saved playlist.
+ */
+export function RenamePlaylist(id: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(24621666, id, name);
 }
 
 /**

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Great-YUDZZ/GreatLyric/internal/google"
 	"github.com/Great-YUDZZ/GreatLyric/internal/lyrics"
 	"github.com/Great-YUDZZ/GreatLyric/internal/player"
 	"github.com/Great-YUDZZ/GreatLyric/internal/store"
@@ -24,6 +25,8 @@ func main() {
 	application.RegisterEvent[ytm.State]("player:state")
 	application.RegisterEvent[lyrics.Result]("lyrics:loaded")
 	application.RegisterEvent[theme.Palette]("theme:changed")
+	application.RegisterEvent[[]store.Playlist]("playlists:changed")
+	application.RegisterEvent[ytm.PlaylistContents]("playlist:contents")
 
 	ytmCtl := ytm.New()
 	var ui *application.WebviewWindow
@@ -88,9 +91,19 @@ func main() {
 	})
 
 	offsets := store.NewOffsets(filepath.Join(appDataDir(), "offsets.json"))
+	playlists := store.NewPlaylists(filepath.Join(appDataDir(), "playlists.json"))
 	lyricClient := lyrics.NewClient(lyrics.NewCache(filepath.Join(appCacheDir(), "lyrics")))
-	svc := player.New(ui, ytmCtl, lyricClient, offsets, theme.NewEngine())
+
+	var googleMgr *google.Manager
+	if creds, err := google.LoadCredentials(filepath.Join(appConfigDir(), "google.json")); err == nil {
+		googleMgr = google.NewManager(creds, google.NewTokenStore(filepath.Join(appDataDir(), "google-token.json")))
+	} else {
+		log.Printf("google: %v", err)
+	}
+
+	svc := player.New(ui, ytmCtl, lyricClient, offsets, playlists, googleMgr, theme.NewEngine())
 	ytmCtl.SetOnState(svc.OnPlayerState)
+	ytmCtl.SetOnPlaylist(svc.OnPlaylistContents)
 	app.RegisterService(application.NewService(svc))
 
 	ytmCtl.Start(app)
@@ -116,4 +129,12 @@ func appCacheDir() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".cache", "greatlyric")
+}
+
+func appConfigDir() string {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "greatlyric")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config", "greatlyric")
 }

@@ -7,5 +7,6 @@ export {
 };
 
 export type {
+    GoogleStatus,
     Snapshot
 } from "./models.js";

@@ -19,6 +19,16 @@ export const LyricsLoaded = "lyrics:loaded";
 export const PlayerState = "player:state";
 
 /**
+ * Name of the custom event "playlist:contents".
+ */
+export const PlaylistContents = "playlist:contents";
+
+/**
+ * Name of the custom event "playlists:changed".
+ */
+export const PlaylistsChanged = "playlists:changed";
+
+/**
  * Name of the custom event "theme:changed".
  */
 export const ThemeChanged = "theme:changed";

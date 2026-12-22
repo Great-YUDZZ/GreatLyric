@@ -4,11 +4,13 @@ package player
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Great-YUDZZ/GreatLyric/internal/google"
 	"github.com/Great-YUDZZ/GreatLyric/internal/lyrics"
 	"github.com/Great-YUDZZ/GreatLyric/internal/store"
 	"github.com/Great-YUDZZ/GreatLyric/internal/theme"
@@ -18,10 +20,11 @@ import (
 
 // Snapshot is what the UI asks for on mount.
 type Snapshot struct {
-	Player   ytm.State     `json:"player"`
-	Lyrics   lyrics.Result `json:"lyrics"`
-	Theme    theme.Palette `json:"theme"`
-	OffsetMS int64         `json:"offsetMs"`
+	Player    ytm.State        `json:"player"`
+	Lyrics    lyrics.Result    `json:"lyrics"`
+	Theme     theme.Palette    `json:"theme"`
+	OffsetMS  int64            `json:"offsetMs"`
+	Playlists []store.Playlist `json:"playlists"`
 }
 
 // Service is bound to the frontend and also receives YouTube Music callbacks.
@@ -30,7 +33,9 @@ type Service struct {
 	ytm     *ytm.Controller
 	lyrics  *lyrics.Client
 	offsets *store.Offsets
+	store   *store.Playlists
 	theme   *theme.Engine
+	google  *google.Manager
 
 	mu           sync.Mutex
 	last         ytm.State
@@ -43,10 +48,12 @@ type Service struct {
 	cover        theme.Palette
 	hasCover     bool
 	palette      theme.Palette
+
+	playlistContents map[string]ytm.PlaylistContents
 }
 
-func New(ui *application.WebviewWindow, ytmCtl *ytm.Controller, lyricClient *lyrics.Client, offsets *store.Offsets, themeEngine *theme.Engine) *Service {
-	return &Service{ui: ui, ytm: ytmCtl, lyrics: lyricClient, offsets: offsets, theme: themeEngine, view: "home"}
+func New(ui *application.WebviewWindow, ytmCtl *ytm.Controller, lyricClient *lyrics.Client, offsets *store.Offsets, playlists *store.Playlists, googleMgr *google.Manager, themeEngine *theme.Engine) *Service {
+	return &Service{ui: ui, ytm: ytmCtl, lyrics: lyricClient, offsets: offsets, store: playlists, google: googleMgr, theme: themeEngine, view: "home"}
 }
 
 func (s *Service) emit(name string, data any) {
@@ -192,7 +199,11 @@ func (s *Service) Snapshot() Snapshot {
 	if s.offsets != nil {
 		offset = s.offsets.Get(s.last.Title, s.last.Artist)
 	}
-	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset}
+	var playlists []store.Playlist
+	if s.store != nil {
+		playlists = s.store.List()
+	}
+	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists}
 }
 
 // PlayPause toggles playback.
@@ -221,6 +232,111 @@ func (s *Service) GetOffset(title, artist string) int64 {
 // SetOffset saves a lyric offset in milliseconds for a song.
 func (s *Service) SetOffset(title, artist string, ms int64) error {
 	return s.offsets.Set(title, artist, ms)
+}
+
+// ListPlaylists returns the saved playlists.
+func (s *Service) ListPlaylists() []store.Playlist {
+	return s.store.List()
+}
+
+// AddPlaylist saves a playlist from a YouTube Music link or a raw list ID.
+func (s *Service) AddPlaylist(name, linkOrID string) error {
+	id, err := ytm.ParsePlaylistID(linkOrID)
+	if err != nil {
+		return err
+	}
+	if err := s.store.Add(name, id); err != nil {
+		return err
+	}
+	s.emit("playlists:changed", s.store.List())
+	return nil
+}
+
+// RenamePlaylist changes the display name of a saved playlist.
+func (s *Service) RenamePlaylist(id, name string) error {
+	if err := s.store.Rename(id, name); err != nil {
+		return err
+	}
+	s.emit("playlists:changed", s.store.List())
+	return nil
+}
+
+// DeletePlaylist removes a saved playlist.
+func (s *Service) DeletePlaylist(id string) error {
+	if err := s.store.Delete(id); err != nil {
+		return err
+	}
+	s.emit("playlists:changed", s.store.List())
+	return nil
+}
+
+// PlayPlaylist starts a playlist in the hidden YouTube Music window.
+func (s *Service) PlayPlaylist(id string) error {
+	return s.ytm.PlayPlaylist(id)
+}
+
+// OnPlaylistContents stores a scanned playlist and notifies the UI.
+func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
+	if pc.ID == "" || len(pc.Items) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.playlistContents == nil {
+		s.playlistContents = map[string]ytm.PlaylistContents{}
+	}
+	s.playlistContents[pc.ID] = pc
+	s.mu.Unlock()
+	s.emit("playlist:contents", pc)
+}
+
+// GetPlaylistContents returns the last scan of a playlist, if any.
+func (s *Service) GetPlaylistContents(id string) *ytm.PlaylistContents {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pc, ok := s.playlistContents[id]
+	if !ok {
+		return nil
+	}
+	return &pc
+}
+
+// PlayPlaylistItem plays one track from a playlist.
+func (s *Service) PlayPlaylistItem(videoID, playlistID string) error {
+	return s.ytm.PlayVideo(videoID, playlistID)
+}
+
+// GoogleStatus reports whether OAuth credentials and a token are available.
+type GoogleStatus struct {
+	Configured bool `json:"configured"`
+	Authorized bool `json:"authorized"`
+}
+
+// GoogleStatus returns the connection state for the account integration.
+func (s *Service) GoogleStatus() GoogleStatus {
+	if s.google == nil {
+		return GoogleStatus{}
+	}
+	return GoogleStatus{Configured: true, Authorized: s.google.Authorized()}
+}
+
+// ConnectGoogle opens the browser for the OAuth consent flow.
+func (s *Service) ConnectGoogle() error {
+	if s.google == nil {
+		return fmt.Errorf("kredensial Google belum ada di ~/.config/greatlyric/google.json")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	return s.google.Authorize(ctx)
+}
+
+// ListAccountPlaylists returns the playlists of the signed-in account.
+func (s *Service) ListAccountPlaylists() ([]google.PlaylistSummary, error) {
+	if s.google == nil {
+		return nil, fmt.Errorf("kredensial Google belum ada di ~/.config/greatlyric/google.json")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.google.ListAccountPlaylists(ctx)
 }
 
 // PublishInitialTheme emits the palette for the first paint.

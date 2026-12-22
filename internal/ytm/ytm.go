@@ -34,11 +34,29 @@ type State struct {
 
 	Selectors map[string]string `json:"selectors"`
 
+	// Playlist scan
+	PlaylistID string         `json:"playlistId"`
+	Items      []PlaylistItem `json:"items"`
+
 	// Seek diagnostics
 	Kind       string  `json:"kind"`
 	Requested  float64 `json:"requested"`
 	Actual     float64 `json:"actual"`
 	SeekPaused bool    `json:"seekPaused"`
+}
+
+// PlaylistItem is one track found in a playlist page.
+type PlaylistItem struct {
+	VideoID     string  `json:"videoId"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	DurationSec float64 `json:"durationSec"`
+}
+
+// PlaylistContents is a scanned playlist.
+type PlaylistContents struct {
+	ID    string         `json:"id"`
+	Items []PlaylistItem `json:"items"`
 }
 
 // Controller manages the hidden window.
@@ -48,13 +66,15 @@ type Controller struct {
 	token    string
 	injectJS string
 
-	mu         sync.Mutex
-	navigated  bool
-	last       State
-	lastMsgAt  time.Time
-	allowClose atomic.Bool
+	mu              sync.Mutex
+	navigated       bool
+	last            State
+	lastMsgAt       time.Time
+	allowClose      atomic.Bool
+	pendingPlaylist string
 
-	onState func(State)
+	onState    func(State)
+	onPlaylist func(PlaylistContents)
 }
 
 func New() *Controller {
@@ -75,6 +95,13 @@ func newToken() string {
 func (c *Controller) SetOnState(fn func(State)) {
 	c.mu.Lock()
 	c.onState = fn
+	c.mu.Unlock()
+}
+
+// SetOnPlaylist registers the playlist scan callback.
+func (c *Controller) SetOnPlaylist(fn func(PlaylistContents)) {
+	c.mu.Lock()
+	c.onPlaylist = fn
 	c.mu.Unlock()
 }
 
@@ -168,6 +195,29 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		log.Printf("ytm: seek requested=%.2f actual=%.2f paused=%v", st.Requested, st.Actual, st.SeekPaused)
 		return
 	}
+	if st.Kind == "playlist" {
+		c.mu.Lock()
+		cb := c.onPlaylist
+		pending := c.pendingPlaylist
+		if pending != "" && pending == st.PlaylistID && len(st.Items) > 0 {
+			c.pendingPlaylist = ""
+		}
+		c.mu.Unlock()
+		log.Printf("ytm: playlist scan id=%q items=%d", st.PlaylistID, len(st.Items))
+		for i, item := range st.Items {
+			if i >= 3 {
+				break
+			}
+			log.Printf("  item %d: %q by %q %.0fs vid=%q", i, item.Title, item.Artist, item.DurationSec, item.VideoID)
+		}
+		if cb != nil {
+			cb(PlaylistContents{ID: st.PlaylistID, Items: st.Items})
+		}
+		if pending != "" && pending == st.PlaylistID && len(st.Items) > 0 {
+			c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(pending))
+		}
+		return
+	}
 	if st.Kind == "seeked" {
 		log.Printf("ytm: seeked actual=%.2f playing=%v", st.PositionSec, st.Playing)
 	}
@@ -215,6 +265,56 @@ func (c *Controller) Previous()  { c.exec(controlJS("prev")) }
 // Seek moves the video to an absolute position in seconds.
 func (c *Controller) Seek(sec float64) {
 	c.exec(c.seekJS(sec))
+}
+
+// PlayPlaylist opens a playlist page briefly to scan its contents, then starts
+// playback. If the scan never arrives, playback starts after a timeout.
+func (c *Controller) PlayPlaylist(id string) error {
+	if !playlistIDPattern.MatchString(id) {
+		return fmt.Errorf("invalid playlist id")
+	}
+	if c.win == nil {
+		return fmt.Errorf("YouTube Music window is not ready")
+	}
+	c.mu.Lock()
+	c.pendingPlaylist = id
+	c.mu.Unlock()
+	c.win.SetURL("https://music.youtube.com/playlist?list=" + url.QueryEscape(id))
+
+	go func(id string) {
+		time.Sleep(8 * time.Second)
+		c.mu.Lock()
+		if c.pendingPlaylist != id {
+			c.mu.Unlock()
+			return
+		}
+		c.pendingPlaylist = ""
+		c.mu.Unlock()
+		c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
+	}(id)
+	return nil
+}
+
+// PlayVideo plays one video, optionally inside a playlist.
+func (c *Controller) PlayVideo(videoID, playlistID string) error {
+	if !videoIDPattern.MatchString(videoID) {
+		return fmt.Errorf("invalid video id")
+	}
+	if playlistID != "" && !playlistIDPattern.MatchString(playlistID) {
+		return fmt.Errorf("invalid playlist id")
+	}
+	if c.win == nil {
+		return fmt.Errorf("YouTube Music window is not ready")
+	}
+	target := "https://music.youtube.com/watch?v=" + url.QueryEscape(videoID)
+	if playlistID != "" {
+		target += "&list=" + url.QueryEscape(playlistID)
+	}
+	c.mu.Lock()
+	c.pendingPlaylist = ""
+	c.mu.Unlock()
+	c.win.SetURL(target)
+	return nil
 }
 
 // seekJS sets the video position and reports whether the player accepted it.
@@ -340,4 +440,44 @@ const probeJS = `(function () {
   };
   window.__greatlyricTick();
   setInterval(window.__greatlyricTick, 500);
+
+  var parseDuration = function (raw) {
+    if (!raw) { return 0; }
+    var parts = String(raw).trim().split(':').map(Number);
+    var sec = 0;
+    for (var i = 0; i < parts.length; i++) { sec = sec * 60 + (parts[i] || 0); }
+    return sec;
+  };
+  var scanPlaylist = function () {
+    var listID = '';
+    try { listID = new URL(location.href).searchParams.get('list') || ''; } catch (e) {}
+    var els = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
+    if (!els.length) { els = document.querySelectorAll('ytmusic-responsive-list-item-renderer'); }
+    if (!els.length) { return; }
+    var items = [];
+    for (var i = 0; i < els.length && i < 500; i++) {
+      var el = els[i];
+      var a = el.querySelector('a#thumbnail[href*="watch"], a[href*="watch"]');
+      var vid = '';
+      if (a) {
+        try {
+          var u = new URL(a.href, location.href);
+          vid = u.searchParams.get('v') || '';
+          if (!listID) { listID = u.searchParams.get('list') || ''; }
+        } catch (e) {}
+      }
+      var titleEl = el.querySelector('#song-title, yt-formatted-string.title, .title');
+      var bylineEl = el.querySelector('#byline, yt-formatted-string.byline, .byline');
+      var durEl = el.querySelector('#duration, .time-column yt-formatted-string, yt-formatted-string.duration');
+      items.push({
+        videoId: vid,
+        title: titleEl ? titleEl.textContent.trim() : '',
+        artist: bylineEl ? bylineEl.textContent.trim() : '',
+        durationSec: parseDuration(durEl ? durEl.textContent : '')
+      });
+    }
+    post({ kind: 'playlist', playlistId: listID, items: items });
+  };
+  setTimeout(scanPlaylist, 1500);
+  setInterval(scanPlaylist, 5000);
 })();`

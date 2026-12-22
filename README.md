@@ -68,7 +68,8 @@ main.go               wiring Wails, jendela utama, single instance
 internal/ytm/         jendela YT tersembunyi, saluran data, kontrol
 internal/player/      hub backend: state, lirik, tema per layar, command UI
 internal/lyrics/      klien LRCLIB, parser LRC, pembersih judul, cache, baris aktif
-internal/store/       offset lirik per lagu (JSON)
+internal/store/       offset lirik dan playlist tersimpan (JSON)
+internal/google/      OAuth Google dan YouTube Data API untuk playlist akun
 internal/theme/       rona dominan, luminance, wallpaper GNOME, sampul
 cmd/lyricprobe/       harness uji manual lirik
 frontend/src/         UI React: components/, hooks/, lib/
@@ -82,6 +83,7 @@ build/                konfigurasi build Wails
 - [docs/phase0-findings.md](docs/phase0-findings.md): hasil eksperimen Fase 0, saluran data, kontrol, keamanan, dan patch cookie.
 - [docs/phase1-findings.md](docs/phase1-findings.md): pipeline lirik, test, dan hasil uji LRCLIB.
 - [docs/phase2-findings.md](docs/phase2-findings.md): UI, theme engine, app shell, dan jebakan integrasi Wails.
+- [docs/phase4-findings.md](docs/phase4-findings.md): playlist, integrasi akun Google, dan tampilan playlist.
 
 ## Lisensi
 
