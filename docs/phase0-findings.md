@@ -16,7 +16,7 @@ Status: passed with one P0 caveat (login is not persisted across restarts)
 | Experiment | Result |
 | --- | --- |
 | E1 hidden playback | PASS. YouTube Music plays inside a hidden Wails window, audio keeps playing while hidden. |
-| E1 login persistence | FAIL. Google login is lost after every app restart. Root cause found, fix needed in the Wails Linux backend. |
+| E1 login persistence | PASS after patching Wails. Session survives restarts once WebKitGTK persistent cookie storage is enabled. |
 | E2 data channel | PASS with option A: injected script + WebKitGTK script message handler + `RawMessageHandler`. |
 | E3 controls | PASS. Play/pause, next and previous work by clicking real player bar elements. |
 | E4 show/hide | PASS. Window can be shown, focused and hidden from Go. |
@@ -28,19 +28,33 @@ The hidden window loads `https://music.youtube.com` and plays audio through the
 system output. `video.currentTime` advances while the window is hidden, and the
 data channel keeps reporting.
 
-Login does not survive a restart. WebKitGTK keeps cookies in memory unless the
-application calls `webkit_cookie_manager_set_persistent_storage`. Wails v3.1.0
-never configures the cookie manager on Linux, so no cookie database is written.
-Evidence: `~/.local/share/greatlyric` only contains `storage`, `serviceworkers`
-and `mediakeys`; there is no cookie file anywhere, while HSTS and IndexedDB are
-persisted in `~/.cache/greatlyric` and `~/.local/share/greatlyric`.
+Login initially did not survive a restart. WebKitGTK keeps cookies in memory
+unless the application calls `webkit_cookie_manager_set_persistent_storage`.
+Wails v3.1.0 never configures the cookie manager on Linux, so no cookie
+database was written. Evidence: `~/.local/share/greatlyric` only contained
+`storage`, `serviceworkers` and `mediakeys`; there was no cookie file anywhere,
+while HSTS and IndexedDB were persisted.
 
-Options to fix:
+Fix applied: a local Wails fork under `.internal/wails-fork` (gitignored) with
+a small patch in `pkg/application/linux_cgo.go`. Right after
+`webkit_network_session_get_default()`, the patch enables SQLite cookie
+storage at `$XDG_DATA_HOME/<program name>/cookies.sqlite`, which is the same
+directory WebKit already uses for its other data. `go.mod` points at the fork
+with a `replace` directive.
 
-1. Vendor or fork Wails with a small patch in `linux_cgo.go` that sets
-   persistent cookie storage under the app data directory, then send the patch
-   upstream.
-2. Find or add an upstream Wails option for persistent website data on Linux.
+Verified: after logging in, `cookies.sqlite` contained 51 cookies (youtube.com,
+google.com, google.co.id, accounts.google.com). After a full app restart the
+cookie database was intact and YouTube Music resumed the last track with the
+account still signed in.
+
+Pending: push the fork to GitHub and change `replace` to the fork URL so the
+public repo builds without the local copy. Then send the patch upstream.
+
+Options considered:
+
+1. Vendor or fork Wails with the patch (chosen, local fork for now).
+2. Wait for an upstream Wails option. Issue #5799 requests cookie access but
+   sits in the "Future" milestone, so it would block a P0 requirement.
 3. Accept re-login per launch (not acceptable for P0 F1 "login tersimpan").
 
 ## E2: data channel (option A chosen)
