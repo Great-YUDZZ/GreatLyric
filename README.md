@@ -2,7 +2,9 @@
 
 Lirik sinkron yang bergulir untuk YouTube Music di desktop. Dibangun ringan dengan Wails v3, memakai webview bawaan sistem, tanpa Electron.
 
-Status: tahap awal pengembangan, sedang membuktikan pondasi di Fase 0.
+Repo: https://github.com/Great-YUDZZ/GreatLyric
+
+Status: Fase 0 selesai (pondasi terbukti di Debian 13). Berikutnya lirik, UI, playlist, dan island.
 
 ## Fitur yang direncanakan
 
@@ -17,7 +19,7 @@ Status: tahap awal pengembangan, sedang membuktikan pondasi di Fase 0.
 
 | Bagian | Pilihan |
 | --- | --- |
-| Framework | Wails v3 |
+| Framework | Wails v3.1.0 (dengan patch cookie persistence) |
 | Backend | Go |
 | UI | React, TypeScript, Tailwind CSS |
 | Lirik | LRCLIB |
@@ -25,14 +27,54 @@ Status: tahap awal pengembangan, sedang membuktikan pondasi di Fase 0.
 
 ## Prasyarat pengembangan
 
+- Debian 13 (trixie) dengan GNOME, atau distro Linux lain dengan GTK4 dan WebKitGTK 6.0
 - Go 1.26 atau lebih baru
 - Node.js dan npm
 - CLI Wails v3
-- Linux: Debian 13, GTK4, WebKitGTK 6.0, GStreamer (good, bad, libav)
+
+Paket sistem yang dibutuhkan:
+
+```
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
+```
+
+Opsional untuk kontrol pemutar eksternal: `playerctl`.
 
 ## Build
 
-Instruksi build akan diisi setelah scaffold Wails v3 selesai.
+1. Install CLI Wails v3:
+   ```
+   go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+   ```
+2. Install dependency frontend:
+   ```
+   cd frontend && npm install && cd ..
+   ```
+3. Build aplikasi:
+   ```
+   wails3 build
+   ```
+4. Jalankan:
+   ```
+   ./bin/greatlyric
+   ```
+
+Catatan: `go.mod` saat ini memakai Wails dari fork yang di-patch (lihat [docs/phase0-findings.md](docs/phase0-findings.md)) karena upstream belum menyediakan penyimpanan cookie WebKitGTK. Fork akan dipublikasikan, setelah itu `replace` diarahkan ke URL fork.
+
+## Struktur
+
+```
+main.go, probe.go   probe Fase 0 (jendela YT tersembunyi, saluran data, kontrol)
+internal/           menyusul: ytm, lyrics, store, theme, island
+frontend/src/       UI React
+gnome-extension/    menyusul: island GNOME Shell
+docs/               catatan tiap fase
+build/              konfigurasi build Wails
+```
+
+## Dokumentasi
+
+- [docs/phase0-findings.md](docs/phase0-findings.md): hasil eksperimen Fase 0, saluran data, kontrol, keamanan, dan patch cookie.
 
 ## Lisensi
 
