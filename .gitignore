@@ -1,0 +1,26 @@
+# Internal references (PLAN.md, PRD, Stitch design exports)
+.internal/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+
+# Go / Wails build output
+build/
+bin/
+dist/
+*.exe
+*.test
+
+# Local user data, caches, secrets
+*.env
+.env.*
+*.log
+data/
+cache/
+*.session
+cookies*
+
+# OS noise
+.DS_Store
+Thumbs.db
