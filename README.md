@@ -59,7 +59,7 @@ Opsional untuk kontrol pemutar eksternal: `playerctl`.
    ./bin/greatlyric
    ```
 
-Catatan: `go.mod` saat ini memakai Wails dari fork yang di-patch (lihat [docs/phase0-findings.md](docs/phase0-findings.md)) karena upstream belum menyediakan penyimpanan cookie WebKitGTK. Fork akan dipublikasikan, setelah itu `replace` diarahkan ke URL fork.
+Catatan: `go.mod` memakai Wails dari fork ber-patch di https://github.com/Great-YUDZZ/wails (tag `v3.1.0-greatlyric.1`) karena upstream belum menyediakan penyimpanan cookie WebKitGTK di Linux. Detailnya di [docs/phase0-findings.md](docs/phase0-findings.md).
 
 ## Struktur
 

@@ -47,8 +47,9 @@ google.com, google.co.id, accounts.google.com). After a full app restart the
 cookie database was intact and YouTube Music resumed the last track with the
 account still signed in.
 
-Pending: push the fork to GitHub and change `replace` to the fork URL so the
-public repo builds without the local copy. Then send the patch upstream.
+Published: the fork lives at https://github.com/Great-YUDZZ/wails with the
+module under `v3/` and tag `v3.1.0-greatlyric.1`. `go.mod` points at it with a
+`replace` directive. Next step is sending the patch upstream (issue #5799).
 
 Options considered:
 

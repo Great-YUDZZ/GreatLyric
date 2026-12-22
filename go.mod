@@ -13,4 +13,4 @@ require (
 	golang.org/x/term v0.46.0 // indirect
 )
 
-replace github.com/wailsapp/wails/v3 => ./.internal/wails-fork
+replace github.com/wailsapp/wails/v3 => github.com/Great-YUDZZ/wails/v3 v3.1.0-greatlyric.1
