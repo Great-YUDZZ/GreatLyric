@@ -89,6 +89,14 @@ Frame identity cannot be checked on Linux yet. A same-window child frame could
 still send raw messages, which is why the token matters. This should be raised
 upstream.
 
+## Stability run
+
+10 minutes (615 s) of continuous playback with the probe running: 1214 state
+messages, average 1.97 messages per second, maximum gap 2 s. The only gap above
+1 s happened exactly at a track transition (one song ended and the next one
+started). No disconnects, no rejected messages, no crashes. Data rate is stable
+at the 500 ms polling interval.
+
 ## E3: controls
 
 Selectors verified from a real DOM scan, not guesses:
