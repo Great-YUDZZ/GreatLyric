@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=GreatLyric
+Comment=Synced lyrics companion for YouTube Music
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/greatlyric %u
+Terminal=false
+Type=Application
+Icon=greatlyric
+Categories=Utility;
+StartupWMClass=greatlyric
+
+ 

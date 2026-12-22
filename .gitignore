@@ -6,7 +6,8 @@ node_modules/
 frontend/dist/
 
 # Go / Wails build output
-build/
+.task
+.wails
 bin/
 dist/
 *.exe
