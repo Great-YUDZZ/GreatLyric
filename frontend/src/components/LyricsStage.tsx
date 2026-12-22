@@ -15,9 +15,10 @@ interface LyricsStageProps {
 export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const shiftRef = useRef(0);
+  const animRef = useRef<number | null>(null);
   const [shift, setShift] = useState(0);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
-  const [snap, setSnap] = useState(false);
 
   const lines = lyrics?.synced ?? [];
 
@@ -36,22 +37,52 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     return () => clearTimeout(timer);
   }, [positionSec, pendingSeek]);
 
+  // Short, immediate tween for the scroll. It starts on the same frame as the
+  // click, so there is motion but no visible delay.
+  const animateShift = (target: number) => {
+    if (animRef.current !== null) {
+      cancelAnimationFrame(animRef.current);
+      animRef.current = null;
+    }
+    const from = shiftRef.current;
+    const delta = target - from;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(delta) < 1 || reduced) {
+      shiftRef.current = target;
+      setShift(target);
+      return;
+    }
+    const duration = 360;
+    const start = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const value = from + delta * eased;
+      shiftRef.current = value;
+      setShift(value);
+      animRef.current = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    animRef.current = requestAnimationFrame(step);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (animRef.current !== null) cancelAnimationFrame(animRef.current);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     const el = lineRefs.current[active];
     const viewport = viewportRef.current;
     if (!el || !viewport) {
-      setShift(0);
+      animateShift(0);
       return;
     }
     // Anchor the active line at 44% of the stage height, like the reference.
     const anchor = viewport.clientHeight * 0.44;
-    const target = el.offsetTop + el.offsetHeight / 2 - anchor;
-    setShift(-target);
-    if (snap) {
-      // Let the instant jump paint first, then restore the smooth transition.
-      requestAnimationFrame(() => setSnap(false));
-    }
-  }, [active, lines.length, snap]);
+    const target = -(el.offsetTop + el.offsetHeight / 2 - anchor);
+    animateShift(target);
+  }, [active, lines.length]);
 
   const registerRef = useCallback((index: number, el: HTMLButtonElement | null) => {
     lineRefs.current[index] = el;
@@ -62,7 +93,6 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       const line = lines[index];
       if (!line) return;
       const target = line.timeSec - offsetMs / 1000;
-      setSnap(true);
       setPendingSeek(target);
       onSeek(target);
     },
@@ -107,7 +137,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     <div className="flex h-full min-h-0 flex-col">
       <StageLabel />
       <div ref={viewportRef} className="lyrics-viewport relative mt-4 min-h-0 flex-1 overflow-hidden">
-        <div className={`lyrics-track absolute inset-x-0 top-0 px-1 ${snap ? "snap" : ""}`} style={{ transform: `translateY(${shift}px)` }}>
+        <div className="lyrics-track absolute inset-x-0 top-0 px-1" style={{ transform: `translateY(${shift}px)` }}>
           {lines.map((line, i) => (
             <LyricRow
               key={`${line.timeSec}-${i}`}
@@ -158,7 +188,7 @@ const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registe
         fontWeight: isActive ? 800 : 700,
         // Blur is intentionally not transitioned: animating it on many rows
         // at once is the main jank source in WebKitGTK.
-        transition: "opacity 500ms ease, transform 500ms ease, color 500ms ease",
+        transition: "opacity 300ms ease, transform 300ms ease, color 300ms ease",
       }}
     >
       {text}

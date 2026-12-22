@@ -75,8 +75,10 @@ Backend:
     5 Hz position updates do not re-render all of them, and the blur is not
     transitioned because animating it on many rows is the main jank source.
 13. **Optimistic seek on line click.** Clicking a lyric sets the target
-    position locally before the backend confirms, so the active line and the
-    scroll start immediately.
+    position locally before the backend confirms, so the active line changes
+    immediately. The scroll uses a 360 ms requestAnimationFrame tween with
+    ease-out instead of a CSS transition, which removes both the perceived
+    delay and the motionless snap.
 
 ## Verification
 

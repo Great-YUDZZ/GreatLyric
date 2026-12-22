@@ -168,14 +168,7 @@ body {
 }
 
 .lyrics-track {
-  transition: transform 680ms var(--ease-lyric);
   will-change: transform;
-}
-
-/* While snapping to a clicked line, jump without animating. */
-.lyrics-track.snap,
-.lyrics-track.snap .lyric-row {
-  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
