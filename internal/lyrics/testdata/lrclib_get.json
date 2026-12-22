@@ -1,0 +1,10 @@
+{
+  "id": 12345,
+  "trackName": "Song Name",
+  "artistName": "Artist",
+  "albumName": "Album",
+  "duration": 200,
+  "instrumental": false,
+  "plainLyrics": "line one\nline two",
+  "syncedLyrics": "[00:10.00]line one\n[00:20.50]line two"
+}

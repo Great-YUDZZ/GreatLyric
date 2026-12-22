@@ -1,0 +1,32 @@
+[
+  {
+    "id": 1,
+    "trackName": "Song Name",
+    "artistName": "Artist",
+    "albumName": "Album",
+    "duration": 260,
+    "instrumental": false,
+    "plainLyrics": "far away",
+    "syncedLyrics": "[00:10.00]far away line"
+  },
+  {
+    "id": 2,
+    "trackName": "Song Name",
+    "artistName": "Artist",
+    "albumName": "Album",
+    "duration": 201,
+    "instrumental": false,
+    "plainLyrics": "closest",
+    "syncedLyrics": "[00:10.00]closest line"
+  },
+  {
+    "id": 3,
+    "trackName": "Song Name",
+    "artistName": "Artist",
+    "albumName": "Album",
+    "duration": 200,
+    "instrumental": false,
+    "plainLyrics": "no synced lyrics here",
+    "syncedLyrics": ""
+  }
+]

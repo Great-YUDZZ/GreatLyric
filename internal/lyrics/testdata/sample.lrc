@@ -1,0 +1,12 @@
+[ar:Test Artist]
+[ti:Test Song]
+[offset:100]
+[by:someone]
+
+[00:12.34]First line
+[00:15.00][00:45.00]Repeated chorus
+[00:20]No fraction
+[00:25.5]One digit fraction
+[00:30.123]Three digits
+[00:35.00]
+[00:40.00]Word <00:40.50>level

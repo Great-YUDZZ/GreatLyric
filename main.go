@@ -76,6 +76,7 @@ func newToken() string {
 }
 
 func main() {
+	initLyrics()
 	var ytWindow *application.WebviewWindow
 
 	app := application.New(application.Options{
@@ -162,6 +163,9 @@ func main() {
 			log.Printf("STATE #%d | %q by %q | %.1f/%.1fs | playing=%v (%s) | sel play=%q next=%q prev=%q | wails=%q go=%q",
 				count, st.Title, st.Artist, st.PositionSec, st.DurationSec, st.Playing, st.PlaybackState,
 				st.Selectors["play"], st.Selectors["next"], st.Selectors["prev"], st.WailsRuntime, st.GoBindings)
+
+			go ensureLyrics(st)
+			printActiveLine(st)
 		},
 	})
 

@@ -64,17 +64,21 @@ Catatan: `go.mod` memakai Wails dari fork ber-patch di https://github.com/Great-
 ## Struktur
 
 ```
-main.go, probe.go   probe Fase 0 (jendela YT tersembunyi, saluran data, kontrol)
-internal/           menyusul: ytm, lyrics, store, theme, island
-frontend/src/       UI React
-gnome-extension/    menyusul: island GNOME Shell
-docs/               catatan tiap fase
-build/              konfigurasi build Wails
+main.go, probe.go     probe jendela YT tersembunyi, saluran data, kontrol
+lyrics_integration.go sambungan lirik ke probe (fetch, baris aktif)
+internal/lyrics/      klien LRCLIB, parser LRC, pembersih judul, cache, baris aktif
+internal/store/       offset lirik per lagu (JSON)
+cmd/lyricprobe/       harness uji manual lirik
+frontend/src/         UI React
+gnome-extension/      menyusul: island GNOME Shell
+docs/                 catatan tiap fase
+build/                konfigurasi build Wails
 ```
 
 ## Dokumentasi
 
 - [docs/phase0-findings.md](docs/phase0-findings.md): hasil eksperimen Fase 0, saluran data, kontrol, keamanan, dan patch cookie.
+- [docs/phase1-findings.md](docs/phase1-findings.md): pipeline lirik, test, dan hasil uji LRCLIB.
 
 ## Lisensi
 
