@@ -33,6 +33,12 @@ type State struct {
 	TS          int64   `json:"ts"`
 
 	Selectors map[string]string `json:"selectors"`
+
+	// Seek diagnostics
+	Kind       string  `json:"kind"`
+	Requested  float64 `json:"requested"`
+	Actual     float64 `json:"actual"`
+	SeekPaused bool    `json:"seekPaused"`
 }
 
 // Controller manages the hidden window.
@@ -158,6 +164,10 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		log.Printf("ytm: invalid JSON: %v", err)
 		return
 	}
+	if st.Kind == "seek" {
+		log.Printf("ytm: seek requested=%.2f actual=%.2f paused=%v", st.Requested, st.Actual, st.SeekPaused)
+		return
+	}
 	c.mu.Lock()
 	c.last = st
 	c.lastMsgAt = time.Now()
@@ -201,7 +211,21 @@ func (c *Controller) Previous()  { c.exec(controlJS("prev")) }
 
 // Seek moves the video to an absolute position in seconds.
 func (c *Controller) Seek(sec float64) {
-	c.exec(fmt.Sprintf(`(function(){var v=document.querySelector('video');if(v){v.currentTime=%f;}})()`, sec))
+	c.exec(c.seekJS(sec))
+}
+
+// seekJS sets the video position and reports whether the player accepted it.
+func (c *Controller) seekJS(sec float64) string {
+	return fmt.Sprintf(`(function(){
+  var v=document.querySelector('video');
+  if(!v){return;}
+  v.currentTime=%f;
+  setTimeout(function(){
+    try{
+      window.webkit.messageHandlers.external.postMessage('greatlyric:%s:'+JSON.stringify({kind:'seek',requested:%f,actual:v.currentTime,seekPaused:v.paused}));
+    }catch(e){}
+  },400);
+})()`, sec, c.token, sec)
 }
 
 func (c *Controller) exec(js string) {

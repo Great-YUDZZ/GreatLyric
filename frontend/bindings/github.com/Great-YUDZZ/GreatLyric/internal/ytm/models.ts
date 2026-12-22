@@ -16,4 +16,12 @@ export interface State {
     "playing": boolean;
     "ts": number;
     "selectors": { [_ in string]?: string } | null;
+
+    /**
+     * Seek diagnostics
+     */
+    "kind": string;
+    "requested": number;
+    "actual": number;
+    "seekPaused": boolean;
 }

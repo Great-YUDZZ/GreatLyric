@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { LyricsResult, PlayerState } from "../types";
+import { PlayerClock } from "../lib/clock";
 
 /**
  * usePlayer keeps a smooth local clock. The backend sends a position twice per
@@ -13,41 +14,25 @@ export function usePlayer() {
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
   const [positionSec, setPositionSec] = useState(0);
-
-  const positionRef = useRef(0);
-  const playingRef = useRef(false);
-  const durationRef = useRef(0);
-  const trackKeyRef = useRef("");
-  const lastSeekAt = useRef(0);
+  const clockRef = useRef(new PlayerClock());
 
   useEffect(() => {
     let alive = true;
 
     const applyPlayer = (st: PlayerState) => {
       if (!alive) return;
-      const key = `${st.artist}::${st.title}`;
-      const isNewTrack = key !== trackKeyRef.current;
-      trackKeyRef.current = key;
-      playingRef.current = st.playing;
-      durationRef.current = st.durationSec || 0;
+      const clock = clockRef.current;
+      clock.applySnapshot(
+        {
+          trackKey: `${st.artist}::${st.title}`,
+          positionSec: st.positionSec || 0,
+          playing: st.playing,
+          durationSec: st.durationSec || 0,
+        },
+        performance.now(),
+      );
       setPlayer(st);
-
-      const server = st.positionSec || 0;
-      if (isNewTrack || !st.playing) {
-        positionRef.current = server;
-        setPositionSec(server);
-        return;
-      }
-      const drift = server - positionRef.current;
-      if (Math.abs(drift) >= 0.45) {
-        // A stale snapshot can arrive just after an optimistic seek; ignore it.
-        if (performance.now() - lastSeekAt.current < 1200) return;
-        positionRef.current = server;
-        setPositionSec(server);
-      } else if (Math.abs(drift) > 0.015) {
-        // Slew a fraction of the drift instead of jumping.
-        positionRef.current += drift * 0.22;
-      }
+      setPositionSec(clock.position);
     };
 
     PlayerService.Snapshot()
@@ -79,13 +64,11 @@ export function usePlayer() {
     const tick = (now: number) => {
       const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
       lastFrame = now;
-      if (playingRef.current) {
-        const next = positionRef.current + dt;
-        positionRef.current = durationRef.current > 0 ? Math.min(durationRef.current, next) : next;
-      }
+      const clock = clockRef.current;
+      clock.advance(dt);
       if (now - lastUi >= 100) {
         lastUi = now;
-        setPositionSec(positionRef.current);
+        setPositionSec(clock.position);
       }
       raf = requestAnimationFrame(tick);
     };
@@ -119,11 +102,10 @@ export function usePlayer() {
 
   // Seek writes the target into the clock immediately, then asks the player.
   const seek = useCallback((sec: number) => {
-    const target = Math.max(0, sec);
-    positionRef.current = target;
-    lastSeekAt.current = performance.now();
-    setPositionSec(target);
-    void PlayerService.Seek(target);
+    const clock = clockRef.current;
+    clock.seek(sec, performance.now());
+    setPositionSec(clock.position);
+    void PlayerService.Seek(Math.max(0, sec));
   }, []);
 
   return { player, lyrics, positionSec, offsetMs, changeOffset, seek };

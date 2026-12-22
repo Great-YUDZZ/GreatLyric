@@ -17,6 +17,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const shiftRef = useRef(0);
   const animRef = useRef<number | null>(null);
+  const lastClickAt = useRef(0);
   const [shift, setShift] = useState(0);
 
   const lines = lyrics?.synced ?? [];
@@ -24,7 +25,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
 
   // Short, immediate tween for the scroll. It starts on the same frame as the
   // click, so there is motion but no visible delay.
-  const animateShift = (target: number) => {
+  const animateShift = (target: number, duration = 360) => {
     if (animRef.current !== null) {
       cancelAnimationFrame(animRef.current);
       animRef.current = null;
@@ -37,7 +38,6 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       setShift(target);
       return;
     }
-    const duration = 360;
     const start = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / duration);
@@ -66,7 +66,9 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     // Anchor the active line at 44% of the stage height, like the reference.
     const anchor = viewport.clientHeight * 0.44;
     const target = -(el.offsetTop + el.offsetHeight / 2 - anchor);
-    animateShift(target);
+    // A click should land quickly; automatic line changes can glide longer.
+    const quick = performance.now() - lastClickAt.current < 300;
+    animateShift(target, quick ? 170 : 360);
   }, [active, lines.length]);
 
   const registerRef = useCallback((index: number, el: HTMLButtonElement | null) => {
@@ -77,8 +79,8 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     (index: number) => {
       const line = lines[index];
       if (!line) return;
-      const target = line.timeSec - offsetMs / 1000;
-      onSeek(target);
+      lastClickAt.current = performance.now();
+      onSeek(line.timeSec - offsetMs / 1000);
     },
     [lines, offsetMs, onSeek],
   );
@@ -172,7 +174,7 @@ const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registe
         fontWeight: isActive ? 800 : 700,
         // Blur is intentionally not transitioned: animating it on many rows
         // at once is the main jank source in WebKitGTK.
-        transition: "opacity 300ms ease, transform 300ms ease, color 300ms ease",
+        transition: "opacity 200ms ease, transform 200ms ease, color 200ms ease",
       }}
     >
       {text}
