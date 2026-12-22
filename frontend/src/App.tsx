@@ -1,121 +1,69 @@
-import { useState, useEffect, useRef } from 'react'
-import {Events, WML} from "@wailsio/runtime";
-import {GreetService} from "../bindings/github.com/Great-YUDZZ/GreatLyric";
+import { useEffect, useRef, useState } from "react";
+import * as PlayerService from "../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
+import { Background } from "./components/Background";
+import { HomeView } from "./components/HomeView";
+import { LyricsView } from "./components/LyricsView";
+import { Sidebar, type View } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
+import { usePlayer } from "./hooks/usePlayer";
+import { useTheme } from "./hooks/useTheme";
 
-// Show the actual Wails version this project was generated against.
-const wailsVersion = "v3.1.0";
+export default function App() {
+  const { palette } = useTheme();
+  const { player, lyrics, positionSec, offsetMs, changeOffset } = usePlayer();
+  const [view, setView] = useState<View>("home");
+  const hadSong = useRef(false);
 
-function App() {
-  const [name, setName] = useState<string>('');
-  const [time, setTime] = useState<string>('Listening for Time event...');
-
-  const titleNameRef = useRef<HTMLSpanElement | null>(null);
-  const toastRef = useRef<HTMLDivElement | null>(null);
-  const resultRef = useRef<HTMLSpanElement | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  // Crossfade the framework word in the heading ("Wails + React") to the name
-  // the user entered ("Wails + <name>"): the old word fades out while the new one
-  // fades in over the same spot.
-  const swapTitleName = (name: string) => {
-    const titleNameElement = titleNameRef.current;
-    if (!titleNameElement) {
-      return;
-    }
-    const current = titleNameElement.querySelector('.title-name-text:not(.is-outgoing)');
-    if (!current || current.textContent === name) {
-      return;
-    }
-    const incoming = document.createElement('span');
-    incoming.className = 'title-name-text is-entering';
-    incoming.textContent = name;
-    current.classList.add('is-outgoing');
-    titleNameElement.appendChild(incoming);
-    // Force a reflow so the transitions run from the starting state.
-    void incoming.offsetWidth;
-    incoming.classList.remove('is-entering');
-    current.classList.add('is-leaving');
-    current.addEventListener('transitionend', () => current.remove(), {once: true});
-  };
-
-  // Pop the toast with the message Go returned, then auto-dismiss it.
-  const showToast = (message: string) => {
-    if (resultRef.current) {
-      resultRef.current.innerText = message;
-    }
-    if (toastRef.current) {
-      toastRef.current.classList.add('is-visible');
-    }
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => {
-      if (toastRef.current) {
-        toastRef.current.classList.remove('is-visible');
-      }
-    }, 4000);
-  };
-
-  const doGreet = () => {
-    let n = name || 'anonymous';
-    swapTitleName(n);
-    GreetService.Greet(n).then(showToast).catch(console.error);
-  };
-
+  // Jump to the lyrics screen when a song starts, but keep manual navigation.
   useEffect(() => {
-    Events.On('time', (timeValue: any) => {
-      // On a narrow screen the full RFC1123 stamp is too wide for the footer, so
-      // show just the clock time there (matching the CSS breakpoint).
-      const full = timeValue.data;
-      const compact = (full.match(/\d{1,2}:\d{2}:\d{2}/) || [full])[0];
-      setTime(window.matchMedia('(max-width: 640px)').matches ? compact : full);
-    });
-    // Reload WML so it picks up the wml tags
-    WML.Reload();
-  }, []);
+    const hasSong = Boolean(player?.title);
+    if (hasSong && !hadSong.current) {
+      setView("lyrics");
+    }
+    hadSong.current = hasSong;
+  }, [player?.title]);
+
+  // Tell the backend which screen is visible so it emits the right palette.
+  useEffect(() => {
+    void PlayerService.SetView(view);
+  }, [view]);
+
+  const openYouTube = () => void PlayerService.ShowYouTubeMusic();
+  const playPause = () => void PlayerService.PlayPause();
 
   return (
-    <>
-      <main className="container">
-        <header className="brand">
-          <a className="brand-mark" data-wml-openURL="https://v3.wails.io" aria-label="Wails website">
-            <img src="/wails.png" className="brand-logo" alt="Wails logo"/>
-          </a>
-          <a className="brand-badge" data-wml-openURL="https://reactjs.org" aria-label="React">
-            <img src="/react.svg" alt="React logo"/>
-          </a>
-        </header>
-
-        <h1 className="title"><span className="title-accent">Wails +</span> <span className="title-name" ref={titleNameRef}><span className="title-name-text">React</span></span></h1>
-        <p className="subtitle">Build beautiful cross-platform apps with Go and React.</p>
-
-        <div className="greet">
-          <div className="input-box">
-            <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <input aria-label="input" className="input" value={name} onChange={(e) => setName(e.target.value)} type="text" placeholder="Your name" autoComplete="off"/>
-            <button aria-label="greet-btn" className="btn" onClick={doGreet}>Greet
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-            </button>
-          </div>
+    <div className="relative flex h-full flex-col">
+      <Background url={palette.background} />
+      <div className="relative z-10 flex h-full flex-col">
+        <TitleBar title={player?.title ?? ""} artist={player?.artist ?? ""} />
+        <div className="flex min-h-0 flex-1 gap-5 px-5 pb-5">
+          <Sidebar view={view} onNavigate={setView} />
+          <main className="min-h-0 min-w-0 flex-1">
+            {view === "home" ? (
+              <HomeView
+                player={player}
+                lyrics={lyrics}
+                onOpenYouTube={openYouTube}
+                onShowLyrics={() => setView("lyrics")}
+                onPlayPause={playPause}
+              />
+            ) : (
+              <LyricsView
+                player={player}
+                lyrics={lyrics}
+                positionSec={positionSec}
+                offsetMs={offsetMs}
+                onChangeOffset={(delta) => void changeOffset(delta)}
+                onSeek={(sec) => void PlayerService.Seek(sec)}
+                onPlayPause={playPause}
+                onNext={() => void PlayerService.Next()}
+                onPrevious={() => void PlayerService.Previous()}
+                onOpenYouTube={openYouTube}
+              />
+            )}
+          </main>
         </div>
-      </main>
-
-      <hr className="footer-divider"/>
-      <footer className="footer">
-        <span className="footer-version"><span>{wailsVersion}</span></span>
-        <span className="footer-time">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          <span>{time}</span>
-        </span>
-        <a className="footer-docs" data-wml-openURL="https://v3.wails.io" aria-label="Wails documentation">Docs
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
-        </a>
-      </footer>
-
-      <div className="toast" ref={toastRef} role="status" aria-live="polite">
-        <span className="toast-label">From Go</span>
-        <span aria-label="result" className="toast-msg" ref={resultRef}></span>
       </div>
-    </>
-  )
+    </div>
+  );
 }
-
-export default App

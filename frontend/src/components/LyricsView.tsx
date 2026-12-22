@@ -1,0 +1,47 @@
+import type { LyricsResult, PlayerState } from "../types";
+import { AlbumCard } from "./AlbumCard";
+import { LyricsStage } from "./LyricsStage";
+import { PlayerDock } from "./PlayerDock";
+
+interface LyricsViewProps {
+  player: PlayerState | null;
+  lyrics: LyricsResult | null;
+  positionSec: number;
+  offsetMs: number;
+  onChangeOffset: (deltaMs: number) => void;
+  onSeek: (sec: number) => void;
+  onPlayPause: () => void;
+  onNext: () => void;
+  onPrevious: () => void;
+  onOpenYouTube: () => void;
+}
+
+export function LyricsView(props: LyricsViewProps) {
+  const { player, lyrics, positionSec, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-5">
+      <section className="flex min-h-0 flex-col justify-center gap-5">
+        <AlbumCard player={player} positionSec={positionSec} onSeek={onSeek} />
+        <PlayerDock
+          player={player}
+          offsetMs={offsetMs}
+          onChangeOffset={onChangeOffset}
+          onPlayPause={onPlayPause}
+          onNext={onNext}
+          onPrevious={onPrevious}
+        />
+      </section>
+      <section className="glass min-h-0 rounded-[28px] p-7">
+        <LyricsStage
+          lyrics={lyrics}
+          player={player}
+          positionSec={positionSec}
+          offsetMs={offsetMs}
+          onSeek={onSeek}
+          onOpenYouTube={onOpenYouTube}
+        />
+      </section>
+    </div>
+  );
+}

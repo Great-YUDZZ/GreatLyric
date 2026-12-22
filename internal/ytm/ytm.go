@@ -1,0 +1,275 @@
+// Package ytm owns the hidden YouTube Music window: the injected probe script,
+// the validated raw message channel and the playback controls.
+package ytm
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+// State is the player snapshot sent by the injected script.
+type State struct {
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	Album       string  `json:"album"`
+	Cover       string  `json:"cover"`
+	DurationSec float64 `json:"durationSec"`
+	PositionSec float64 `json:"positionSec"`
+	Playing     bool    `json:"playing"`
+	TS          int64   `json:"ts"`
+
+	Selectors map[string]string `json:"selectors"`
+}
+
+// Controller manages the hidden window.
+type Controller struct {
+	app      *application.App
+	win      *application.WebviewWindow
+	token    string
+	injectJS string
+
+	mu         sync.Mutex
+	navigated  bool
+	last       State
+	lastMsgAt  time.Time
+	allowClose atomic.Bool
+
+	onState func(State)
+}
+
+func New() *Controller {
+	c := &Controller{token: newToken()}
+	c.injectJS = strings.Replace(probeJS, "__GL_TOKEN__", c.token, 1)
+	return c
+}
+
+func newToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic("ytm: cannot generate token: " + err.Error())
+	}
+	return hex.EncodeToString(b)
+}
+
+// SetOnState registers the playback callback. It runs on the message goroutine.
+func (c *Controller) SetOnState(fn func(State)) {
+	c.mu.Lock()
+	c.onState = fn
+	c.mu.Unlock()
+}
+
+// Start creates the hidden window. The window first loads the local frontend
+// so the Wails runtime becomes ready (ExecJS queues until then), then navigates
+// to YouTube Music.
+func (c *Controller) Start(app *application.App) {
+	c.app = app
+	c.win = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:   "ytm",
+		Title:  "YouTube Music",
+		URL:    "wails://localhost/yt-bootstrap",
+		Width:  1280,
+		Height: 800,
+		Hidden: true,
+		Zoom:   1.0,
+	})
+	c.win.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if c.allowClose.Load() {
+			return
+		}
+		// Closing the YT Music window should only hide it: the webview keeps
+		// playing and the UI can show it again.
+		log.Printf("ytm: close requested, hiding instead")
+		e.Cancel()
+		c.win.Hide()
+	})
+	c.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(event *application.WindowEvent) {
+		c.mu.Lock()
+		if c.navigated {
+			c.mu.Unlock()
+			return
+		}
+		c.navigated = true
+		c.mu.Unlock()
+		log.Printf("ytm: runtime ready, loading YouTube Music")
+		c.win.SetURL("https://music.youtube.com")
+	})
+	c.win.OnWindowEvent(events.Linux.WindowLoadFinished, func(event *application.WindowEvent) {
+		c.mu.Lock()
+		navigated := c.navigated
+		c.mu.Unlock()
+		if !navigated {
+			return
+		}
+		log.Printf("ytm: page loaded, injecting probe script")
+		c.win.ExecJS(c.injectJS)
+	})
+}
+
+// HandleRaw validates and handles raw messages from the webview. It is wired to
+// application.Options.RawMessageHandler.
+func (c *Controller) HandleRaw(window application.Window, message string, originInfo *application.OriginInfo) {
+	c.mu.Lock()
+	win := c.win
+	c.mu.Unlock()
+	if win == nil || window != win {
+		log.Printf("ytm: message from unexpected window")
+		return
+	}
+	origin := ""
+	if originInfo != nil {
+		origin = originInfo.Origin
+	}
+	// On Linux Origin is the full page URI and frame info is not implemented,
+	// so parse the URI and require the exact YouTube Music host.
+	parsed, err := url.Parse(origin)
+	if originInfo == nil || err != nil || parsed.Scheme != "https" || parsed.Host != "music.youtube.com" {
+		log.Printf("ytm: rejected origin %q", origin)
+		return
+	}
+	if len(message) > 64*1024 {
+		log.Printf("ytm: rejected oversized message (%d bytes)", len(message))
+		return
+	}
+	rest, ok := strings.CutPrefix(message, "greatlyric:")
+	if !ok {
+		return
+	}
+	token, payload, ok := strings.Cut(rest, ":")
+	if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(c.token)) != 1 {
+		log.Printf("ytm: rejected message with bad token")
+		return
+	}
+	var st State
+	if err := json.Unmarshal([]byte(payload), &st); err != nil {
+		log.Printf("ytm: invalid JSON: %v", err)
+		return
+	}
+	c.mu.Lock()
+	c.last = st
+	c.lastMsgAt = time.Now()
+	cb := c.onState
+	c.mu.Unlock()
+	if cb != nil {
+		cb(st)
+	}
+}
+
+// LastState returns the most recent player snapshot.
+func (c *Controller) LastState() State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.last
+}
+
+func (c *Controller) Show() {
+	log.Printf("ytm: show window")
+	if c.win != nil {
+		c.win.Show()
+		c.win.Focus()
+	}
+}
+
+func (c *Controller) Hide() {
+	log.Printf("ytm: hide window")
+	if c.win != nil {
+		c.win.Hide()
+	}
+}
+
+// PrepareQuit lets the hidden window really close during application shutdown.
+func (c *Controller) PrepareQuit() {
+	c.allowClose.Store(true)
+}
+
+func (c *Controller) PlayPause() { c.exec(controlJS("playpause")) }
+func (c *Controller) Next()      { c.exec(controlJS("next")) }
+func (c *Controller) Previous()  { c.exec(controlJS("prev")) }
+
+// Seek moves the video to an absolute position in seconds.
+func (c *Controller) Seek(sec float64) {
+	c.exec(fmt.Sprintf(`(function(){var v=document.querySelector('video');if(v){v.currentTime=%f;}})()`, sec))
+}
+
+func (c *Controller) exec(js string) {
+	if c.win != nil {
+		c.win.ExecJS(js)
+	}
+}
+
+func controlJS(action string) string {
+	return fmt.Sprintf(`(function(){
+  var sels={
+    playpause:['#play-pause-button','ytmusic-player-bar #play-pause-button'],
+    next:['ytmusic-player-bar yt-icon-button.next-button','.next-button'],
+    prev:['ytmusic-player-bar yt-icon-button.previous-button','.previous-button']
+  };
+  var list=sels[%q]||[];
+  for(var i=0;i<list.length;i++){
+    var el=document.querySelector(list[i]);
+    if(el){var b=el.querySelector?el.querySelector('button'):null;(b||el).click();return;}
+  }
+})()`, action)
+}
+
+// probeJS is injected into the YouTube Music page. It reads Media Session
+// metadata and the <video> element, then posts compact JSON to Go. The page is
+// untrusted, so every DOM access is guarded.
+const probeJS = `(function () {
+  var TOKEN = '__GL_TOKEN__';
+  var post = function (payload) {
+    try {
+      window.webkit.messageHandlers.external.postMessage('greatlyric:' + TOKEN + ':' + JSON.stringify(payload));
+    } catch (e) {}
+  };
+  if (window.__greatlyricProbe) {
+    if (window.__greatlyricTick) { window.__greatlyricTick(); }
+    return;
+  }
+  window.__greatlyricProbe = true;
+
+  var first = function (selectors) {
+    for (var i = 0; i < selectors.length; i++) {
+      var el = document.querySelector(selectors[i]);
+      if (el) { return selectors[i]; }
+    }
+    return '';
+  };
+  var playSels = ['#play-pause-button', 'ytmusic-player-bar #play-pause-button'];
+  var nextSels = ['ytmusic-player-bar yt-icon-button.next-button', '.next-button'];
+  var prevSels = ['ytmusic-player-bar yt-icon-button.previous-button', '.previous-button'];
+
+  window.__greatlyricTick = function () {
+    var v = document.querySelector('video');
+    var ms = navigator.mediaSession;
+    var md = ms && ms.metadata;
+    var art = null;
+    if (md && md.artwork && md.artwork.length) {
+      art = md.artwork[md.artwork.length - 1].src;
+    }
+    post({
+      title: md ? md.title : null,
+      artist: md ? md.artist : null,
+      album: md ? md.album : null,
+      cover: art,
+      durationSec: v ? v.duration : 0,
+      positionSec: v ? v.currentTime : 0,
+      playing: v ? !v.paused : false,
+      selectors: { play: first(playSels), next: first(nextSels), prev: first(prevSels) },
+      ts: Date.now()
+    });
+  };
+  window.__greatlyricTick();
+  setInterval(window.__greatlyricTick, 500);
+})();`

@@ -1,0 +1,217 @@
+@import "@fontsource/mulish/400.css";
+@import "@fontsource/mulish/600.css";
+@import "@fontsource/mulish/700.css";
+@import "@fontsource/mulish/800.css";
+@import "@fontsource/instrument-sans/400.css";
+@import "@fontsource/instrument-sans/500.css";
+@import "@fontsource/instrument-sans/600.css";
+@import "@fontsource/source-code-pro/500.css";
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Mulish", sans-serif;
+  --font-sans: "Instrument Sans", sans-serif;
+  --font-mono: "Source Code Pro", monospace;
+}
+
+:root {
+  --h: 265;
+  --s: 28%;
+  color-scheme: dark;
+  --radius-card: 24px;
+  --radius-panel: 28px;
+  --ease-lyric: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --text: #ffffff;
+  --text-muted: rgba(255, 255, 255, 0.5);
+  --text-dim: rgba(255, 255, 255, 0.32);
+  --glass: hsl(var(--h) 32% 21% / 0.55);
+  --glass-strong: hsl(var(--h) 32% 15% / 0.72);
+  --glass-soft: hsl(var(--h) 32% 27% / 0.35);
+  --border: hsl(var(--h) 35% 90% / 0.18);
+  --border-strong: hsl(var(--h) 35% 90% / 0.28);
+  --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+  --tint: hsl(var(--h) 45% 7% / 0.72);
+  --glow: hsl(var(--h) 65% 25% / 0.45);
+  --accent: #ffffff;
+  --on-accent: #160f29;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --text: #161124;
+  --text-muted: rgba(22, 17, 36, 0.56);
+  --text-dim: rgba(22, 17, 36, 0.36);
+  --glass: hsl(var(--h) 45% 99% / 0.55);
+  --glass-strong: hsl(var(--h) 45% 100% / 0.72);
+  --glass-soft: hsl(var(--h) 45% 96% / 0.42);
+  --border: hsl(var(--h) 30% 25% / 0.12);
+  --border-strong: hsl(var(--h) 30% 25% / 0.2);
+  --shadow: 0 24px 60px -24px rgba(22, 17, 36, 0.35);
+  --tint: hsl(var(--h) 55% 94% / 0.8);
+  --glow: hsl(var(--h) 60% 85% / 0.35);
+  --accent: #161124;
+  --on-accent: #ffffff;
+}
+
+[data-theme="light"] body {
+  background: #e9e6f0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #0a0812;
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* ---------- Background ---------- */
+
+.bg-layer {
+  position: absolute;
+  inset: -12%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(72px) saturate(1.25);
+  transform: scale(1.12);
+}
+
+.bg-layer-enter {
+  animation: bg-fade 300ms ease forwards;
+}
+
+@keyframes bg-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bg-tint {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, var(--glow), transparent 65%), var(--tint);
+}
+
+/* ---------- Glass ---------- */
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(32px) saturate(1.35);
+  -webkit-backdrop-filter: blur(32px) saturate(1.35);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.glass-strong {
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(36px) saturate(1.4);
+  -webkit-backdrop-filter: blur(36px) saturate(1.4);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-soft {
+  background: var(--glass-soft);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+
+/* ---------- Typography ---------- */
+
+.label-xs {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Lyrics ---------- */
+
+.lyrics-viewport {
+  mask-image: linear-gradient(to bottom, transparent 0, black 12%, black 82%, transparent 100%);
+}
+
+.lyrics-track {
+  transition: transform 320ms var(--ease-lyric);
+}
+
+.lyric-line {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(20px, 2.1vw, 30px);
+  line-height: 1.32;
+  color: var(--text-muted);
+  filter: blur(1.5px);
+  transform: scale(0.985);
+  transform-origin: left center;
+  transition:
+    color 320ms var(--ease-lyric),
+    filter 320ms var(--ease-lyric),
+    transform 320ms var(--ease-lyric),
+    font-size 320ms var(--ease-lyric),
+    opacity 320ms var(--ease-lyric);
+  padding: 10px 0;
+}
+
+.lyric-line.active {
+  font-weight: 800;
+  font-size: clamp(28px, 3vw, 42px);
+  letter-spacing: -0.5px;
+  color: var(--text);
+  filter: none;
+  transform: scale(1);
+}
+
+.lyric-line.past {
+  opacity: 0.38;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-track,
+  .lyric-line,
+  .bg-tint {
+    transition: none !important;
+  }
+  .bg-layer-enter {
+    animation: none;
+  }
+}
+
+/* ---------- Misc ---------- */
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
