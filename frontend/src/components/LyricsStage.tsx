@@ -17,6 +17,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [shift, setShift] = useState(0);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const [snap, setSnap] = useState(false);
 
   const lines = lyrics?.synced ?? [];
 
@@ -31,7 +32,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       setPendingSeek(null);
       return;
     }
-    const timer = setTimeout(() => setPendingSeek(null), 1500);
+    const timer = setTimeout(() => setPendingSeek(null), 4000);
     return () => clearTimeout(timer);
   }, [positionSec, pendingSeek]);
 
@@ -46,7 +47,11 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     const anchor = viewport.clientHeight * 0.44;
     const target = el.offsetTop + el.offsetHeight / 2 - anchor;
     setShift(-target);
-  }, [active, lines.length]);
+    if (snap) {
+      // Let the instant jump paint first, then restore the smooth transition.
+      requestAnimationFrame(() => setSnap(false));
+    }
+  }, [active, lines.length, snap]);
 
   const registerRef = useCallback((index: number, el: HTMLButtonElement | null) => {
     lineRefs.current[index] = el;
@@ -57,6 +62,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
       const line = lines[index];
       if (!line) return;
       const target = line.timeSec - offsetMs / 1000;
+      setSnap(true);
       setPendingSeek(target);
       onSeek(target);
     },
@@ -101,7 +107,7 @@ export function LyricsStage({ lyrics, player, positionSec, offsetMs, onSeek, onO
     <div className="flex h-full min-h-0 flex-col">
       <StageLabel />
       <div ref={viewportRef} className="lyrics-viewport relative mt-4 min-h-0 flex-1 overflow-hidden">
-        <div className="lyrics-track absolute inset-x-0 top-0 px-1" style={{ transform: `translateY(${shift}px)` }}>
+        <div className={`lyrics-track absolute inset-x-0 top-0 px-1 ${snap ? "snap" : ""}`} style={{ transform: `translateY(${shift}px)` }}>
           {lines.map((line, i) => (
             <LyricRow
               key={`${line.timeSec}-${i}`}
@@ -139,7 +145,7 @@ const LyricRow = memo(function LyricRow({ text, index, active, onSelect, registe
     <button
       ref={(el) => registerRef(index, el)}
       onClick={() => onSelect(index)}
-      className="group relative block w-full text-center font-display tracking-[-0.02em] motion-reduce:transition-none"
+      className="lyric-row group relative block w-full text-center font-display tracking-[-0.02em] motion-reduce:transition-none"
       style={{
         padding: "10px 0",
         fontSize: "clamp(20px, 2.2vw, 32px)",

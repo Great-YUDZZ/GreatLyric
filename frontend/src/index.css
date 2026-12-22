@@ -172,6 +172,12 @@ body {
   will-change: transform;
 }
 
+/* While snapping to a clicked line, jump without animating. */
+.lyrics-track.snap,
+.lyrics-track.snap .lyric-row {
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lyrics-track,
   .bg-tint {

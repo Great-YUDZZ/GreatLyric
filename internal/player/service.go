@@ -4,9 +4,7 @@ package player
 
 import (
 	"context"
-	"fmt"
 	"log"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +14,6 @@ import (
 	"github.com/Great-YUDZZ/GreatLyric/internal/theme"
 	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Snapshot is what the UI asks for on mount.
@@ -46,12 +43,7 @@ type Service struct {
 	cover        theme.Palette
 	hasCover     bool
 	palette      theme.Palette
-
-	videoMu  sync.Mutex
-	videoWin *application.WebviewWindow
 }
-
-var videoIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
 func New(ui *application.WebviewWindow, ytmCtl *ytm.Controller, lyricClient *lyrics.Client, offsets *store.Offsets, themeEngine *theme.Engine) *Service {
 	return &Service{ui: ui, ytm: ytmCtl, lyrics: lyricClient, offsets: offsets, theme: themeEngine, view: "home"}
@@ -255,39 +247,6 @@ func (s *Service) WatchWallpaper() {
 			s.applyTheme()
 		}
 	}()
-}
-
-// OpenVideo shows the song video in a dedicated app window. The YouTube embed
-// iframe is rejected from the wails:// origin, so the watch page is loaded
-// directly instead. No API key or Google Cloud project is needed.
-func (s *Service) OpenVideo(videoID string) error {
-	if !videoIDPattern.MatchString(videoID) {
-		return fmt.Errorf("invalid video id")
-	}
-	target := "https://www.youtube.com/watch?v=" + videoID
-
-	s.videoMu.Lock()
-	defer s.videoMu.Unlock()
-	if s.videoWin != nil {
-		s.videoWin.SetURL(target)
-		s.videoWin.Show()
-		s.videoWin.Focus()
-		return nil
-	}
-	win := application.Get().Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:   "video",
-		Title:  "GreatLyric video",
-		URL:    target,
-		Width:  960,
-		Height: 600,
-	})
-	win.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		s.videoMu.Lock()
-		s.videoWin = nil
-		s.videoMu.Unlock()
-	})
-	s.videoWin = win
-	return nil
 }
 
 // MinimiseWindow minimises the main window.

@@ -54,15 +54,6 @@ export function OnPlayerState(st: ytm$0.State): $CancellablePromise<void> {
 }
 
 /**
- * OpenVideo shows the song video in a dedicated app window. The YouTube embed
- * iframe is rejected from the wails:// origin, so the watch page is loaded
- * directly instead. No API key or Google Cloud project is needed.
- */
-export function OpenVideo(videoID: string): $CancellablePromise<void> {
-    return $Call.ByID(4092277505, videoID);
-}
-
-/**
  * PlayPause toggles playback.
  */
 export function PlayPause(): $CancellablePromise<void> {

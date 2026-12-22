@@ -65,8 +65,9 @@ Backend:
     native `startDrag`. Edge resizing works through `wails:resize:<edge>`.
 11. **Video embed is blocked from `wails://`.** A plain YouTube iframe shows
     error 153 because the custom scheme origin is not an acceptable referer.
-    No Google Cloud project or API key is needed for a normal embed. The video
-    option now opens a dedicated app window that loads the YouTube watch page.
+    No Google Cloud project or API key is needed for a normal embed. A
+    dedicated window loading the YouTube watch page was tried and rejected by
+    the project owner, so the video option was removed for now.
 12. **Lyric style ported from constellation-lyrics.** The "Lines" renderer
     there uses centered lines with distance-based blur, opacity and scale, an
     active underline, 500 ms row transitions and a 680 ms scroll. We
@@ -93,7 +94,9 @@ Backend:
 - Cover art URLs come from Media Session artwork. If YouTube changes that,
   covers fall back to the wallpaper palette.
 - The video window loads the YouTube watch page. The embedded player is
-  rejected from the `wails://` origin, so it cannot be shown inline.
+  rejected from the `wails://` origin, so it cannot be shown inline. Inline
+  video needs either a different UI origin or stream extraction, which is out
+  of scope.
 - `videoId` comes from the page player data (`getVideoData`) with URL and link
   fallbacks. If YouTube changes that API, the video button can point at the
   wrong clip.
