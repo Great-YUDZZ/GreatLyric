@@ -45,6 +45,11 @@ func (c *Cache) Get(t Track) (Result, bool) {
 	if json.Unmarshal(data, &r) != nil {
 		return Result{}, false
 	}
+	// A negative result may become positive when a provider is added or fixed,
+	// so it expires instead of being cached forever.
+	if r.Status == StatusNotFound && !r.FetchedAt.IsZero() && time.Since(r.FetchedAt) > 24*time.Hour {
+		return Result{}, false
+	}
 	r.Source = "cache"
 	return r, true
 }
@@ -66,4 +71,15 @@ func (c *Cache) Put(t Track, r Result) error {
 		return err
 	}
 	return os.Rename(tmp, final)
+}
+
+// Delete removes the cached result for a track.
+func (c *Cache) Delete(t Track) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	err := os.Remove(filepath.Join(c.dir, CacheKey(t)+".json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }

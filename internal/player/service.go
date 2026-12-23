@@ -29,15 +29,20 @@ type Snapshot struct {
 
 // Service is bound to the frontend and also receives YouTube Music callbacks.
 type Service struct {
-	ui      *application.WebviewWindow
-	ytm     *ytm.Controller
-	lyrics  *lyrics.Client
-	offsets *store.Offsets
-	store   *store.Playlists
-	theme   *theme.Engine
-	google  *google.Manager
+	ui       *application.WebviewWindow
+	ytm      *ytm.Controller
+	cache    *lyrics.Cache
+	local    *lyrics.LocalProvider
+	lrclib   *lyrics.Client
+	captions *lyrics.CaptionsProvider
+	settings *store.SettingsStore
+	offsets  *store.Offsets
+	store    *store.Playlists
+	theme    *theme.Engine
+	google   *google.Manager
 
 	mu           sync.Mutex
+	fetcher      *lyrics.Fetcher
 	last         ytm.State
 	lastLog      time.Time
 	lyricKey     string
@@ -52,8 +57,70 @@ type Service struct {
 	playlistContents map[string]ytm.PlaylistContents
 }
 
-func New(ui *application.WebviewWindow, ytmCtl *ytm.Controller, lyricClient *lyrics.Client, offsets *store.Offsets, playlists *store.Playlists, googleMgr *google.Manager, themeEngine *theme.Engine) *Service {
-	return &Service{ui: ui, ytm: ytmCtl, lyrics: lyricClient, offsets: offsets, store: playlists, google: googleMgr, theme: themeEngine, view: "home"}
+// Deps groups the service dependencies to keep the constructor readable.
+type Deps struct {
+	UI        *application.WebviewWindow
+	YTM       *ytm.Controller
+	Cache     *lyrics.Cache
+	Local     *lyrics.LocalProvider
+	LRCLIB    *lyrics.Client
+	Captions  *lyrics.CaptionsProvider
+	Settings  *store.SettingsStore
+	Offsets   *store.Offsets
+	Playlists *store.Playlists
+	Google    *google.Manager
+	Theme     *theme.Engine
+}
+
+func New(d Deps) *Service {
+	s := &Service{
+		ui:       d.UI,
+		ytm:      d.YTM,
+		cache:    d.Cache,
+		local:    d.Local,
+		lrclib:   d.LRCLIB,
+		captions: d.Captions,
+		settings: d.Settings,
+		offsets:  d.Offsets,
+		store:    d.Playlists,
+		theme:    d.Theme,
+		google:   d.Google,
+		view:     "home",
+	}
+	s.rebuildFetcher()
+	return s
+}
+
+// rebuildFetcher applies the saved provider order and toggles.
+func (s *Service) rebuildFetcher() {
+	if s.settings == nil {
+		return
+	}
+	cfg := s.settings.Get()
+	providers := make([]lyrics.Provider, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		if !p.Enabled {
+			continue
+		}
+		switch p.ID {
+		case "local":
+			if s.local != nil {
+				providers = append(providers, s.local)
+			}
+		case "lrclib":
+			if s.lrclib != nil {
+				providers = append(providers, s.lrclib)
+			}
+		case "youtube":
+			if s.captions != nil {
+				providers = append(providers, s.captions)
+			}
+		}
+	}
+	s.mu.Lock()
+	s.fetcher = lyrics.NewFetcher(s.cache, providers...)
+	s.mu.Unlock()
+	log.Printf("lyrics: providers = %v", providers)
 }
 
 func (s *Service) emit(name string, data any) {
@@ -173,7 +240,13 @@ func (s *Service) fetchCoverTheme(st ytm.State, key string) {
 func (s *Service) fetchLyrics(st ytm.State, key string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	res, err := s.lyrics.Lookup(ctx, lyrics.Track{
+	s.mu.Lock()
+	fetcher := s.fetcher
+	s.mu.Unlock()
+	if fetcher == nil {
+		return
+	}
+	res, err := fetcher.Lookup(ctx, lyrics.Track{
 		Title: st.Title, Artist: st.Artist, Album: st.Album, DurationSec: st.DurationSec,
 	})
 	if err != nil {
@@ -363,6 +436,93 @@ func (s *Service) WatchWallpaper() {
 			s.applyTheme()
 		}
 	}()
+}
+
+// GetSettings returns the saved user settings.
+func (s *Service) GetSettings() store.Settings {
+	if s.settings == nil {
+		return store.Settings{}
+	}
+	return s.settings.Get()
+}
+
+// SetProviderEnabled toggles a lyrics source.
+func (s *Service) SetProviderEnabled(id string, enabled bool) error {
+	if s.settings == nil {
+		return nil
+	}
+	if err := s.settings.SetProviderEnabled(id, enabled); err != nil {
+		return err
+	}
+	s.rebuildFetcher()
+	return nil
+}
+
+// MoveProvider changes the priority of a lyrics source.
+func (s *Service) MoveProvider(id string, delta int) error {
+	if s.settings == nil {
+		return nil
+	}
+	if err := s.settings.MoveProvider(id, delta); err != nil {
+		return err
+	}
+	s.rebuildFetcher()
+	return nil
+}
+
+// ImportLocalLRC stores an LRC file for a track and clears its cache.
+func (s *Service) ImportLocalLRC(title, artist string, durationSec float64, content string) error {
+	if s.local == nil {
+		return fmt.Errorf("penyimpanan LRC lokal tidak tersedia")
+	}
+	if strings.TrimSpace(content) == "" {
+		return fmt.Errorf("isi LRC kosong")
+	}
+	track := lyrics.Track{Title: title, Artist: artist, DurationSec: durationSec}
+	if err := s.local.Save(track, content); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		_ = s.cache.Delete(track)
+	}
+	return nil
+}
+
+// DeleteLocalLRC removes the stored LRC for a track.
+func (s *Service) DeleteLocalLRC(title, artist string, durationSec float64) error {
+	if s.local == nil {
+		return fmt.Errorf("penyimpanan LRC lokal tidak tersedia")
+	}
+	track := lyrics.Track{Title: title, Artist: artist, DurationSec: durationSec}
+	if err := s.local.Delete(track); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		_ = s.cache.Delete(track)
+	}
+	return nil
+}
+
+// HasLocalLRC reports whether a local LRC exists for the track.
+func (s *Service) HasLocalLRC(title, artist string, durationSec float64) bool {
+	if s.local == nil {
+		return false
+	}
+	return s.local.Has(lyrics.Track{Title: title, Artist: artist, DurationSec: durationSec})
+}
+
+// ReloadLyrics re-fetches lyrics for the current track, for example after
+// importing a local LRC file.
+func (s *Service) ReloadLyrics() {
+	s.mu.Lock()
+	st := s.last
+	key := strings.ToLower(st.Title) + "|" + strings.ToLower(st.Artist)
+	s.lyricKey = key
+	s.lyricRes = lyrics.Result{}
+	s.mu.Unlock()
+	if st.Title != "" && st.Artist != "" {
+		go s.fetchLyrics(st, key)
+	}
 }
 
 // MinimiseWindow minimises the main window.

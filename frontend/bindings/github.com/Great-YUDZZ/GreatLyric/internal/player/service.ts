@@ -39,6 +39,13 @@ export function ConnectGoogle(): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteLocalLRC removes the stored LRC for a track.
+ */
+export function DeleteLocalLRC(title: string, artist: string, durationSec: number): $CancellablePromise<void> {
+    return $Call.ByID(654632371, title, artist, durationSec);
+}
+
+/**
  * DeletePlaylist removes a saved playlist.
  */
 export function DeletePlaylist(id: string): $CancellablePromise<void> {
@@ -60,6 +67,13 @@ export function GetPlaylistContents(id: string): $CancellablePromise<ytm$0.Playl
 }
 
 /**
+ * GetSettings returns the saved user settings.
+ */
+export function GetSettings(): $CancellablePromise<store$0.Settings> {
+    return $Call.ByID(3545528315);
+}
+
+/**
  * GoogleStatus returns the connection state for the account integration.
  */
 export function GoogleStatus(): $CancellablePromise<$models.GoogleStatus> {
@@ -67,10 +81,24 @@ export function GoogleStatus(): $CancellablePromise<$models.GoogleStatus> {
 }
 
 /**
+ * HasLocalLRC reports whether a local LRC exists for the track.
+ */
+export function HasLocalLRC(title: string, artist: string, durationSec: number): $CancellablePromise<boolean> {
+    return $Call.ByID(3425164228, title, artist, durationSec);
+}
+
+/**
  * HideYouTubeMusic hides the YouTube Music window again.
  */
 export function HideYouTubeMusic(): $CancellablePromise<void> {
     return $Call.ByID(2647452682);
+}
+
+/**
+ * ImportLocalLRC stores an LRC file for a track and clears its cache.
+ */
+export function ImportLocalLRC(title: string, artist: string, durationSec: number, content: string): $CancellablePromise<void> {
+    return $Call.ByID(3197446109, title, artist, durationSec, content);
 }
 
 /**
@@ -92,6 +120,13 @@ export function ListPlaylists(): $CancellablePromise<store$0.Playlist[] | null> 
  */
 export function MinimiseWindow(): $CancellablePromise<void> {
     return $Call.ByID(3256846759);
+}
+
+/**
+ * MoveProvider changes the priority of a lyrics source.
+ */
+export function MoveProvider(id: string, delta: number): $CancellablePromise<void> {
+    return $Call.ByID(1040422414, id, delta);
 }
 
 /**
@@ -158,6 +193,14 @@ export function Quit(): $CancellablePromise<void> {
 }
 
 /**
+ * ReloadLyrics re-fetches lyrics for the current track, for example after
+ * importing a local LRC file.
+ */
+export function ReloadLyrics(): $CancellablePromise<void> {
+    return $Call.ByID(2523985347);
+}
+
+/**
  * RenamePlaylist changes the display name of a saved playlist.
  */
 export function RenamePlaylist(id: string, name: string): $CancellablePromise<void> {
@@ -183,6 +226,13 @@ export function SetFullscreen(want: boolean): $CancellablePromise<void> {
  */
 export function SetOffset(title: string, artist: string, ms: number): $CancellablePromise<void> {
     return $Call.ByID(1979147381, title, artist, ms);
+}
+
+/**
+ * SetProviderEnabled toggles a lyrics source.
+ */
+export function SetProviderEnabled(id: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3241480116, id, enabled);
 }
 
 /**

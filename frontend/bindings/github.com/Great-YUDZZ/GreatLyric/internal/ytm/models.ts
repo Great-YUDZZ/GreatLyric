@@ -48,4 +48,10 @@ export interface State {
     "requested": number;
     "actual": number;
     "seekPaused": boolean;
+
+    /**
+     * Caption lookup
+     */
+    "requestId": string;
+    "url": string;
 }

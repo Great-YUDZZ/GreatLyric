@@ -43,6 +43,10 @@ type State struct {
 	Requested  float64 `json:"requested"`
 	Actual     float64 `json:"actual"`
 	SeekPaused bool    `json:"seekPaused"`
+
+	// Caption lookup
+	RequestID string `json:"requestId"`
+	URL       string `json:"url"`
 }
 
 // PlaylistItem is one track found in a playlist page.
@@ -75,6 +79,8 @@ type Controller struct {
 
 	onState    func(State)
 	onPlaylist func(PlaylistContents)
+
+	captionWait map[string]chan string
 }
 
 func New() *Controller {
@@ -195,6 +201,16 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		log.Printf("ytm: seek requested=%.2f actual=%.2f paused=%v", st.Requested, st.Actual, st.SeekPaused)
 		return
 	}
+	if st.Kind == "caption" {
+		c.mu.Lock()
+		ch := c.captionWait[st.RequestID]
+		delete(c.captionWait, st.RequestID)
+		c.mu.Unlock()
+		if ch != nil {
+			ch <- st.URL
+		}
+		return
+	}
 	if st.Kind == "playlist" {
 		c.mu.Lock()
 		cb := c.onPlaylist
@@ -275,6 +291,49 @@ func (c *Controller) Previous() {
 func (c *Controller) Seek(sec float64) {
 	log.Printf("ytm: command seek %.2f", sec)
 	c.exec(c.seekJS(sec))
+}
+
+// CaptionURL asks the page for the timedtext URL of the current track's
+// captions. Returns an error when the track has none.
+func (c *Controller) CaptionURL(timeout time.Duration) (string, error) {
+	if c.win == nil {
+		return "", fmt.Errorf("YouTube Music window is not ready")
+	}
+	id := fmt.Sprintf("%d", time.Now().UnixNano())
+	ch := make(chan string, 1)
+	c.mu.Lock()
+	if c.captionWait == nil {
+		c.captionWait = map[string]chan string{}
+	}
+	c.captionWait[id] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.captionWait, id)
+		c.mu.Unlock()
+	}()
+
+	c.exec(fmt.Sprintf(`(function(){
+  var id=%q, url='';
+  try {
+    var mp=document.querySelector('#movie_player');
+    var pr=mp&&mp.getPlayerResponse?mp.getPlayerResponse():null;
+    if(!pr&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
+    var tracks=pr&&pr.captions&&pr.captions.playerCaptionsTracklistRenderer&&pr.captions.playerCaptionsTracklistRenderer.captionTracks;
+    if(tracks&&tracks.length){url=tracks[0].baseUrl||'';}
+  } catch(e){}
+  try{window.webkit.messageHandlers.external.postMessage('greatlyric:%s:'+JSON.stringify({kind:'caption',requestId:id,url:url}));}catch(e){}
+})()`, id, c.token))
+
+	select {
+	case u := <-ch:
+		if strings.TrimSpace(u) == "" {
+			return "", fmt.Errorf("no captions available")
+		}
+		return u, nil
+	case <-time.After(timeout):
+		return "", fmt.Errorf("caption url timeout")
+	}
 }
 
 // PlayPlaylist opens a playlist page briefly to scan its contents, then starts

@@ -1,9 +1,11 @@
 package lyrics
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCacheRoundTrip(t *testing.T) {
@@ -48,5 +50,37 @@ func TestCacheKeyDiffersByTrack(t *testing.T) {
 	c := CacheKey(Track{Title: "A", Artist: "Y", DurationSec: 100})
 	if a == b || a == c {
 		t.Fatalf("keys should differ: %q %q %q", a, b, c)
+	}
+}
+
+func TestCacheExpiresNotFound(t *testing.T) {
+	dir := t.TempDir()
+	c := NewCache(dir)
+	track := Track{Title: "S", Artist: "A", DurationSec: 1}
+	path := filepath.Join(dir, CacheKey(track)+".json")
+
+	write := func(r Result) {
+		data, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(Result{Status: StatusNotFound, FetchedAt: time.Now().Add(-25 * time.Hour)})
+	if _, ok := c.Get(track); ok {
+		t.Fatal("expired not_found should be a miss")
+	}
+
+	write(Result{Status: StatusNotFound, FetchedAt: time.Now()})
+	if _, ok := c.Get(track); !ok {
+		t.Fatal("fresh not_found should be a hit")
+	}
+
+	write(Result{Status: StatusSynced, Synced: []Line{{TimeSec: 1, Text: "x"}}, FetchedAt: time.Now().Add(-1000 * time.Hour)})
+	if _, ok := c.Get(track); !ok {
+		t.Fatal("synced results never expire")
 	}
 }

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Great-YUDZZ/GreatLyric/internal/google"
 	"github.com/Great-YUDZZ/GreatLyric/internal/lyrics"
@@ -92,7 +94,13 @@ func main() {
 
 	offsets := store.NewOffsets(filepath.Join(appDataDir(), "offsets.json"))
 	playlists := store.NewPlaylists(filepath.Join(appDataDir(), "playlists.json"))
-	lyricClient := lyrics.NewClient(lyrics.NewCache(filepath.Join(appCacheDir(), "lyrics")))
+	settings := store.NewSettings(filepath.Join(appDataDir(), "settings.json"))
+	cache := lyrics.NewCache(filepath.Join(appCacheDir(), "lyrics"))
+	localLyrics := &lyrics.LocalProvider{Dir: filepath.Join(appDataDir(), "lyrics-local")}
+	lrclibClient := lyrics.NewClient(nil)
+	captions := &lyrics.CaptionsProvider{
+		URL: func(ctx context.Context) (string, error) { return ytmCtl.CaptionURL(5 * time.Second) },
+	}
 
 	var googleMgr *google.Manager
 	if creds, err := google.LoadCredentials(filepath.Join(appConfigDir(), "google.json")); err == nil {
@@ -101,7 +109,19 @@ func main() {
 		log.Printf("google: %v", err)
 	}
 
-	svc := player.New(ui, ytmCtl, lyricClient, offsets, playlists, googleMgr, theme.NewEngine())
+	svc := player.New(player.Deps{
+		UI:        ui,
+		YTM:       ytmCtl,
+		Cache:     cache,
+		Local:     localLyrics,
+		LRCLIB:    lrclibClient,
+		Captions:  captions,
+		Settings:  settings,
+		Offsets:   offsets,
+		Playlists: playlists,
+		Google:    googleMgr,
+		Theme:     theme.NewEngine(),
+	})
 	ytmCtl.SetOnState(svc.OnPlayerState)
 	ytmCtl.SetOnPlaylist(svc.OnPlaylistContents)
 	app.RegisterService(application.NewService(svc))

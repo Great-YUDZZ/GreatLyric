@@ -22,6 +22,7 @@ export interface Result {
     "synced"?: Line[] | null;
     "plain"?: string;
     "source"?: string;
+    "provider"?: string;
     "fetchedAt"?: string;
 }
 
@@ -37,6 +38,11 @@ export enum Status {
     StatusSynced = "synced",
     StatusPlainOnly = "plain_only",
     StatusNotFound = "not_found",
+
+    /**
+     * StatusInstrumental means the source only had instrumental markers.
+     */
+    StatusInstrumental = "instrumental",
 };
 
 /**

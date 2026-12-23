@@ -5,6 +5,7 @@ import { AccountView } from "./components/AccountView";
 import { HomeView } from "./components/HomeView";
 import { LyricsView } from "./components/LyricsView";
 import { PlaylistView } from "./components/PlaylistView";
+import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type View } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { usePlayer } from "./hooks/usePlayer";
@@ -147,6 +148,8 @@ export default function App() {
               />
             ) : view === "account" ? (
               <AccountView onOpenPlaylist={openPlaylistByID} />
+            ) : view === "settings" ? (
+              <SettingsView player={player} />
             ) : (
               <LyricsView
                 immersive={immersive}

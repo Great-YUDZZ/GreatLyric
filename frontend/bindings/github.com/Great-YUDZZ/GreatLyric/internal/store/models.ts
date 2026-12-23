@@ -8,3 +8,18 @@ export interface Playlist {
     "id": string;
     "name": string;
 }
+
+/**
+ * ProviderSetting is one lyrics source in the user's priority list.
+ */
+export interface ProviderSetting {
+    "id": string;
+    "enabled": boolean;
+}
+
+/**
+ * Settings holds user preferences that must survive restarts.
+ */
+export interface Settings {
+    "providers": ProviderSetting[] | null;
+}

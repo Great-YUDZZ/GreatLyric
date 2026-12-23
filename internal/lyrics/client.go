@@ -30,6 +30,14 @@ type Client struct {
 	Cache     *Cache
 }
 
+// ID implements Provider.
+func (c *Client) ID() string { return "lrclib" }
+
+// Fetch implements Provider: it looks up lyrics without touching the cache.
+func (c *Client) Fetch(ctx context.Context, track Track) (Result, error) {
+	return c.lookup(ctx, track)
+}
+
 func NewClient(cache *Cache) *Client {
 	return &Client{
 		HTTP:      &http.Client{Timeout: 15 * time.Second},
@@ -168,11 +176,19 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 func toResult(rec lrclibRecord) Result {
 	r := Result{Source: fmt.Sprintf("lrclib:%d", rec.ID)}
 	if lines := ParseLRC(rec.SyncedLyrics); len(lines) > 0 {
+		if IsInstrumentalLines(lines) {
+			r.Status = StatusInstrumental
+			return r
+		}
 		r.Status = StatusSynced
 		r.Synced = lines
 		return r
 	}
 	if plain := strings.TrimSpace(rec.PlainLyrics); plain != "" {
+		if IsInstrumentalText(plain) {
+			r.Status = StatusInstrumental
+			return r
+		}
 		r.Status = StatusPlainOnly
 		r.Plain = plain
 		return r

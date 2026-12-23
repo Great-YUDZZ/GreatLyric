@@ -44,6 +44,7 @@ type Result struct {
 	Synced    []Line    `json:"synced,omitempty"`
 	Plain     string    `json:"plain,omitempty"`
 	Source    string    `json:"source,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
 	FetchedAt time.Time `json:"fetchedAt,omitempty"`
 }
 
