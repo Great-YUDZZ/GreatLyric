@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ExternalLink, LocateFixed, Mic2 } from "lucide-react";
+import { ExternalLink, LocateFixed, Mic2, Music2 } from "lucide-react";
 import type { LyricLine, LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
 import { findWordState } from "../lib/wordState";
@@ -338,10 +338,8 @@ function singerColor(singer: number): string {
 
 function InstrumentalGap() {
   return (
-    <div className="flex items-center justify-center gap-1.5 py-3" aria-hidden="true">
-      {[0, 1, 2].map((i) => (
-        <span key={i} className="instrumental-dot" style={{ animationDelay: `${i * 0.18}s` }} />
-      ))}
+    <div className="flex items-center justify-center py-3" aria-hidden="true">
+      <Music2 size={14} className="instrumental-note" />
     </div>
   );
 }

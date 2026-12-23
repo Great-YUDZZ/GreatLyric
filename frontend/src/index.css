@@ -194,22 +194,19 @@ body {
   background: var(--glass-soft);
 }
 
-.instrumental-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--text-muted);
-  animation: instrumental 1.4s ease-in-out infinite;
+.instrumental-note {
+  color: var(--text-muted);
+  animation: instrumental-note 2.4s ease-in-out infinite;
 }
 
-@keyframes instrumental {
+@keyframes instrumental-note {
   0%,
   100% {
-    opacity: 0.25;
+    opacity: 0.3;
     transform: translateY(0);
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.85;
     transform: translateY(-2px);
   }
 }
