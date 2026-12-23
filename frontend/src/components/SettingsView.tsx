@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Check, FileText, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ExternalLink, FileText, Trash2, Upload } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { PlayerState } from "../types";
 
@@ -140,6 +140,30 @@ export function SettingsView({ player }: { player: PlayerState | null }) {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      <section className="mt-8">
+        <h2 className="font-display text-sm font-bold">Pemutar YouTube Music</h2>
+        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          Jendela YouTube Music dimuat di latar belakang saat aplikasi dibuka. Buka hanya saat perlu login atau memilih lagu.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            onClick={() => void PlayerService.ShowYouTubeMusic()}
+            className="flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition hover:bg-white/10"
+            style={{ border: "1px solid var(--border-strong)" }}
+          >
+            <ExternalLink size={13} />
+            Buka YouTube Music
+          </button>
+          <button
+            onClick={() => void PlayerService.HideYouTubeMusic()}
+            className="rounded-full px-4 py-2 text-xs font-semibold transition hover:bg-white/10"
+            style={{ border: "1px solid var(--border-strong)" }}
+          >
+            Sembunyikan
+          </button>
         </div>
       </section>
 

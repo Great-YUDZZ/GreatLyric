@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ExternalLink, Home, ListMusic, Mic2, Pencil, Plus, Settings, Trash2, UserRound, X } from "lucide-react";
+import { Check, Home, ListMusic, Mic2, Pencil, Plus, Settings, Trash2, UserRound, X } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import { usePlaylists } from "../hooks/usePlaylists";
 import type { AccountPlaylist, Playlist } from "../types";
@@ -241,20 +241,12 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
 
       <div className="mt-3 flex shrink-0 items-center gap-2">
         <button
-          className="flex flex-1 items-center justify-center gap-2 rounded-full px-3 py-2.5 text-sm font-semibold transition hover:bg-white/10"
-          style={{ background: "var(--glass-soft)", border: "1px solid var(--border)" }}
-          onClick={() => void PlayerService.ShowYouTubeMusic()}
-        >
-          <ExternalLink size={14} />
-          Open YouTube Music
-        </button>
-        <button
           onClick={() => onNavigate("settings")}
-          aria-label="Settings"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full transition hover:bg-white/10"
+          className="flex flex-1 items-center justify-center gap-2 rounded-full px-3 py-2.5 text-sm font-semibold transition hover:bg-white/10"
           style={{ background: "var(--glass-soft)", border: "1px solid var(--border)" }}
         >
           <Settings size={15} />
+          Settings
         </button>
       </div>
     </aside>
