@@ -196,10 +196,6 @@ body {
   border-radius: 18px;
 }
 
-.lyric-row:hover {
-  background: var(--glass-soft);
-}
-
 .instrumental-note {
   transition:
     opacity 300ms ease,
