@@ -31,7 +31,7 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
       <div className="glass relative rounded-[24px] p-4">
         <div className="relative aspect-square overflow-hidden rounded-[20px]">
           {player?.cover ? (
-            <img src={player.cover} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+            <img key={player.cover} src={player.cover} alt="" referrerPolicy="no-referrer" className="cover-enter h-full w-full object-cover" />
           ) : (
             <div className="grid h-full w-full place-items-center" style={{ background: "var(--glass-soft)" }}>
               <Music2 size={56} style={{ color: "var(--text-dim)" }} />
@@ -39,7 +39,7 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
           )}
         </div>
 
-        <div className="mt-4 px-1 text-center">
+        <div key={player?.videoId || player?.title || "none"} className="title-enter mt-4 px-1 text-center">
           <div className="truncate font-display text-lg font-extrabold">{player?.title || "Belum ada lagu"}</div>
           <div className="truncate text-sm" style={{ color: "var(--text-muted)" }}>
             {player?.artist || "Buka YouTube Music untuk mulai"}

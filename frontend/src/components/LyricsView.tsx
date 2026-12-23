@@ -1,7 +1,10 @@
-import type { LyricsResult, PlayerState } from "../types";
+import { useState } from "react";
+import { ListMusic } from "lucide-react";
+import type { LyricsResult, PlaylistContents, PlayerState } from "../types";
 import { AlbumCard } from "./AlbumCard";
 import { LyricsStage } from "./LyricsStage";
 import { PlayerDock } from "./PlayerDock";
+import { QueuePanel } from "./QueuePanel";
 
 interface LyricsViewProps {
   immersive: boolean;
@@ -11,8 +14,10 @@ interface LyricsViewProps {
   positionSec: number;
   getPosition: () => number;
   offsetMs: number;
+  contents: PlaylistContents | null;
   onChangeOffset: (deltaMs: number) => void;
   onSeek: (sec: number) => void;
+  onPlayItem: (videoID: string) => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -20,7 +25,8 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, contents, onChangeOffset, onSeek, onPlayItem, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const [queueOpen, setQueueOpen] = useState(false);
 
   if (immersive) {
     return (
@@ -50,7 +56,15 @@ export function LyricsView(props: LyricsViewProps) {
           onPrevious={onPrevious}
         />
       </section>
-      <section className="glass-stage min-h-0 rounded-[28px] p-7">
+      <section className="glass-stage relative min-h-0 rounded-[28px] p-7">
+        <button
+          onClick={() => setQueueOpen((open) => !open)}
+          className="absolute right-5 top-5 z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:bg-white/10"
+          style={{ border: "1px solid var(--border)" }}
+        >
+          <ListMusic size={12} />
+          Antrean
+        </button>
         <LyricsStage
           lyrics={lyrics}
           player={player}
@@ -58,6 +72,13 @@ export function LyricsView(props: LyricsViewProps) {
           offsetMs={offsetMs}
           onSeek={onSeek}
           onOpenYouTube={onOpenYouTube}
+        />
+        <QueuePanel
+          open={queueOpen}
+          onClose={() => setQueueOpen(false)}
+          contents={contents}
+          player={player}
+          onPlayItem={onPlayItem}
         />
       </section>
     </div>

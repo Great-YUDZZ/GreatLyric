@@ -108,6 +108,36 @@ body {
   }
 }
 
+.cover-enter {
+  animation: cover-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cover-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.title-enter {
+  animation: title-in 320ms ease;
+}
+
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .bg-tint {
   position: absolute;
   inset: 0;
@@ -207,7 +237,9 @@ body {
   .bg-tint {
     transition: none !important;
   }
-  .bg-layer-enter {
+  .bg-layer-enter,
+  .cover-enter,
+  .title-enter {
     animation: none;
   }
 }

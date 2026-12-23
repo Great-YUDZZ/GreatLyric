@@ -159,8 +159,10 @@ export default function App() {
                 positionSec={positionSec}
                 getPosition={getPosition}
                 offsetMs={offsetMs}
+                contents={contents}
                 onChangeOffset={(delta) => void changeOffset(delta)}
                 onSeek={seek}
+                onPlayItem={(videoID) => selectedPlaylist && void PlayerService.PlayPlaylistItem(videoID, selectedPlaylist.id)}
                 onPlayPause={playPause}
                 onNext={() => void PlayerService.Next()}
                 onPrevious={() => void PlayerService.Previous()}
