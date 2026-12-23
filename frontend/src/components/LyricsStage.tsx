@@ -270,6 +270,7 @@ const LyricRow = memo(function LyricRow({
   const scale = isFocus ? 1 : Math.max(0.8, 0.96 - dist * 0.038);
   const lineColor = isFocus ? singerColor(line.singer ?? 0) : "var(--text-muted)";
   const words = line.words ?? [];
+  const rtl = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/.test(line.text);
 
   return (
     <button
@@ -299,23 +300,33 @@ const LyricRow = memo(function LyricRow({
             const done = wi < wordIndex;
             const current = wi === wordIndex;
             const p = done ? 1 : current ? wordProgress : 0;
-            const stop = `${(p * 100).toFixed(1)}%`;
+            const pct = Math.min(100, Math.max(0, p * 100));
             return (
               <span
                 key={wi}
                 style={{
+                  position: "relative",
                   display: "inline-block",
                   whiteSpace: "pre",
-                  color: "transparent",
-                  backgroundImage: `linear-gradient(90deg, ${lineColor} ${stop}, var(--text-muted) ${stop})`,
-                  WebkitBackgroundClip: "text",
-                  backgroundClip: "text",
                   transform: current ? `scale(${(1 + 0.06 * Math.sin(Math.PI * wordProgress)).toFixed(3)})` : undefined,
                   filter: current ? `drop-shadow(0 0 ${(6 + 10 * wordProgress).toFixed(1)}px hsl(var(--h) 70% 70% / 0.45))` : undefined,
                   transition: "transform 100ms linear, filter 100ms linear",
                 }}
               >
-                {word.text}
+                <span style={{ color: "var(--text-muted)" }}>{word.text}</span>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    overflow: "hidden",
+                    color: lineColor,
+                    clipPath: rtl ? `inset(0 0 0 ${100 - pct}%)` : `inset(0 ${100 - pct}% 0 0)`,
+                    transition: "clip-path 140ms linear",
+                  }}
+                >
+                  {word.text}
+                </span>
               </span>
             );
           })}
@@ -323,11 +334,6 @@ const LyricRow = memo(function LyricRow({
       ) : (
         line.text
       )}
-      <span
-        aria-hidden="true"
-        className="absolute bottom-0 left-1/2 block h-px w-12 -translate-x-1/2 rounded-full transition-opacity duration-500"
-        style={{ background: lineColor, opacity: isActive ? 0.65 : 0 }}
-      />
     </button>
   );
 });
@@ -338,8 +344,10 @@ function singerColor(singer: number): string {
 
 function InstrumentalGap() {
   return (
-    <div className="flex items-center justify-center py-3" aria-hidden="true">
-      <Music2 size={14} className="instrumental-note" />
+    <div className="flex items-center justify-center gap-1.5 py-3" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <Music2 key={i} size={13} className="instrumental-note" style={{ animationDelay: `${i * 0.22}s` }} />
+      ))}
     </div>
   );
 }
