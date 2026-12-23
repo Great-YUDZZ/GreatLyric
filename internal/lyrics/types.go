@@ -2,10 +2,23 @@ package lyrics
 
 import "time"
 
+// Word is one timed token inside a line. Sources with word-level timing fill
+// StartSec/EndSec precisely; other lines get estimated timings.
+type Word struct {
+	Text     string  `json:"text"`
+	StartSec float64 `json:"startSec"`
+	EndSec   float64 `json:"endSec"`
+}
+
 // Line is one timestamped lyric line.
 type Line struct {
-	TimeSec float64 `json:"timeSec"`
-	Text    string  `json:"text"`
+	TimeSec        float64 `json:"timeSec"`
+	EndSec         float64 `json:"endSec"`
+	Text           string  `json:"text"`
+	Words          []Word  `json:"words,omitempty"`
+	WordsEstimated bool    `json:"wordsEstimated,omitempty"`
+	Singer         int     `json:"singer,omitempty"`
+	Backing        bool    `json:"backing,omitempty"`
 }
 
 // Status describes what kind of lyrics we managed to get.

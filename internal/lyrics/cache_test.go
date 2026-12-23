@@ -13,7 +13,7 @@ func TestCacheRoundTrip(t *testing.T) {
 	if _, ok := c.Get(track); ok {
 		t.Fatal("expected cache miss on empty cache")
 	}
-	res := Result{Status: StatusSynced, Synced: []Line{{10, "hello"}}}
+	res := Result{Status: StatusSynced, Synced: []Line{{TimeSec: 10, Text: "hello"}}}
 	if err := c.Put(track, res); err != nil {
 		t.Fatal(err)
 	}

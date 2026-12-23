@@ -6,7 +6,12 @@
  */
 export interface Line {
     "timeSec": number;
+    "endSec": number;
     "text": string;
+    "words"?: Word[] | null;
+    "wordsEstimated"?: boolean;
+    "singer"?: number;
+    "backing"?: boolean;
 }
 
 /**
@@ -33,3 +38,13 @@ export enum Status {
     StatusPlainOnly = "plain_only",
     StatusNotFound = "not_found",
 };
+
+/**
+ * Word is one timed token inside a line. Sources with word-level timing fill
+ * StartSec/EndSec precisely; other lines get estimated timings.
+ */
+export interface Word {
+    "text": string;
+    "startSec": number;
+    "endSec": number;
+}

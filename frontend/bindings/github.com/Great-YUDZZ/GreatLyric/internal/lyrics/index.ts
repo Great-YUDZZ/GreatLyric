@@ -7,5 +7,6 @@ export {
 
 export type {
     Line,
-    Result
+    Result,
+    Word
 } from "./models.js";
