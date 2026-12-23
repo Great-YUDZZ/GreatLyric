@@ -35,6 +35,7 @@
   --glow: hsl(var(--h) 65% 25% / 0.45);
   --accent: #ffffff;
   --on-accent: #160f29;
+  --singer-2: hsl(calc(var(--h) + 140) 55% 74%);
 }
 
 [data-theme="light"] {
@@ -52,6 +53,7 @@
   --glow: hsl(var(--h) 60% 85% / 0.35);
   --accent: #161124;
   --on-accent: #ffffff;
+  --singer-2: hsl(calc(var(--h) + 140) 45% 40%);
 }
 
 [data-theme="light"] body {
@@ -182,6 +184,34 @@ body {
 
 .lyrics-viewport::-webkit-scrollbar {
   display: none;
+}
+
+.lyric-row {
+  border-radius: 18px;
+}
+
+.lyric-row:hover {
+  background: var(--glass-soft);
+}
+
+.instrumental-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  animation: instrumental 1.4s ease-in-out infinite;
+}
+
+@keyframes instrumental {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
