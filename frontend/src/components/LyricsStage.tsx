@@ -216,7 +216,13 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
                   registerRef={registerRef}
                 />
                 {i + 1 < lines.length && lines[i + 1].timeSec - line.timeSec > GAP_FOR_INSTRUMENTAL && (
-                  <InstrumentalGap key={`gap-${i}`} />
+                  <InstrumentalGap
+                    key={`gap-${i}`}
+                    startSec={line.timeSec}
+                    endSec={lines[i + 1].timeSec}
+                    offsetSec={offsetMs / 1000}
+                    getPosition={getPosition}
+                  />
                 )}
               </Fragment>
             ))}
@@ -342,12 +348,43 @@ function singerColor(singer: number): string {
   return singer > 0 ? "var(--singer-2)" : "var(--text)";
 }
 
-function InstrumentalGap() {
+function InstrumentalGap({
+  startSec,
+  endSec,
+  offsetSec,
+  getPosition,
+}: {
+  startSec: number;
+  endSec: number;
+  offsetSec: number;
+  getPosition: () => number;
+}) {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const span = Math.max(0.001, endSec - startSec);
+    const update = () => {
+      const pos = getPosition() + offsetSec;
+      setProgress(Math.max(0, Math.min(1, (pos - startSec) / span)));
+    };
+    update();
+    const id = window.setInterval(update, 100);
+    return () => window.clearInterval(id);
+  }, [startSec, endSec, offsetSec, getPosition]);
+
   return (
     <div className="flex items-center justify-center gap-1.5 py-3" aria-hidden="true">
-      {[0, 1, 2].map((i) => (
-        <Music2 key={i} size={13} className="instrumental-note" style={{ animationDelay: `${i * 0.22}s` }} />
-      ))}
+      {[0, 1, 2].map((i) => {
+        const lit = progress >= i / 3;
+        return (
+          <Music2
+            key={i}
+            size={13}
+            className="instrumental-note"
+            style={{ opacity: lit ? 0.95 : 0.25, transform: lit ? "scale(1.1)" : "scale(0.92)", color: lit ? "var(--text)" : "var(--text-muted)" }}
+          />
+        );
+      })}
     </div>
   );
 }

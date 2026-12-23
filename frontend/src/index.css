@@ -195,20 +195,10 @@ body {
 }
 
 .instrumental-note {
-  color: var(--text-muted);
-  animation: instrumental-note 2.4s ease-in-out infinite;
-}
-
-@keyframes instrumental-note {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: translateY(0);
-  }
-  50% {
-    opacity: 0.85;
-    transform: translateY(-2px);
-  }
+  transition:
+    opacity 300ms ease,
+    transform 300ms ease,
+    color 300ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
