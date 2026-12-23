@@ -375,7 +375,7 @@ function InstrumentalGap({
   return (
     <div className="flex items-center justify-center gap-1.5 py-3" aria-hidden="true">
       {[0, 1, 2].map((i) => {
-        const lit = progress >= i / 3;
+        const lit = progress >= [0.33, 0.66, 0.9][i];
         return (
           <Music2
             key={i}
