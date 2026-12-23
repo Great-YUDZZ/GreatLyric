@@ -4,6 +4,8 @@ import { LyricsStage } from "./LyricsStage";
 import { PlayerDock } from "./PlayerDock";
 
 interface LyricsViewProps {
+  immersive: boolean;
+  onExitImmersive: () => void;
   player: PlayerState | null;
   lyrics: LyricsResult | null;
   positionSec: number;
@@ -18,7 +20,28 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { immersive, onExitImmersive, player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+
+  if (immersive) {
+    return (
+      <div className="relative h-full px-12 py-8">
+        <LyricsStage
+          lyrics={lyrics}
+          player={player}
+          getPosition={getPosition}
+          offsetMs={offsetMs}
+          onSeek={onSeek}
+          onOpenYouTube={onOpenYouTube}
+        />
+        <button
+          onClick={onExitImmersive}
+          className="glass-strong absolute right-6 top-6 rounded-full px-4 py-2 text-xs font-semibold"
+        >
+          Keluar (Esc)
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-5">

@@ -19,6 +19,8 @@ export default function App() {
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const contents = usePlaylistContents(selectedPlaylist?.id ?? null);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("gl-sidebar") !== "closed");
+  const [immersive, setImmersive] = useState(false);
+  const [cursorHidden, setCursorHidden] = useState(false);
   const hadSong = useRef(false);
 
   useEffect(() => {
@@ -40,6 +42,70 @@ export default function App() {
     void PlayerService.SetView(view === "lyrics" || view === "playlist" ? "lyrics" : "home");
   }, [view]);
 
+  // Keyboard shortcuts: space, arrows, F for immersive, Esc to leave.
+  useEffect(() => {
+    const isTyping = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping()) return;
+      switch (e.key) {
+        case " ":
+          if ((document.activeElement as HTMLElement | null)?.tagName === "BUTTON") return;
+          e.preventDefault();
+          void PlayerService.PlayPause();
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          seek(getPosition() + (e.shiftKey ? 10 : 5));
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          seek(Math.max(0, getPosition() - (e.shiftKey ? 10 : 5)));
+          break;
+        case "f":
+        case "F":
+          setImmersive((v) => {
+            if (!v) setView("lyrics");
+            return !v;
+          });
+          break;
+        case "Escape":
+          setImmersive(false);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [getPosition, seek]);
+
+  // Native fullscreen follows the immersive mode.
+  useEffect(() => {
+    void PlayerService.SetFullscreen(immersive);
+  }, [immersive]);
+
+  // Auto-hide the cursor after two idle seconds in immersive mode.
+  useEffect(() => {
+    if (!immersive) {
+      setCursorHidden(false);
+      return;
+    }
+    let timer = window.setTimeout(() => setCursorHidden(true), 2000);
+    const onMove = () => {
+      setCursorHidden(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setCursorHidden(true), 2000);
+    };
+    window.addEventListener("mousemove", onMove);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.clearTimeout(timer);
+    };
+  }, [immersive]);
+
   const openYouTube = () => void PlayerService.ShowYouTubeMusic();
   const playPause = () => void PlayerService.PlayPause();
   const openPlaylistByID = (id: string, name: string) => {
@@ -52,12 +118,16 @@ export default function App() {
   return (
     <div className="relative flex h-full flex-col">
       <Background url={palette.background} />
-      <div className="relative z-10 flex h-full flex-col">
-        <TitleBar title={player?.title ?? ""} artist={player?.artist ?? ""} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
-        <div className="flex min-h-0 flex-1 gap-5 px-5 pb-5">
-          <div className={`shrink-0 overflow-hidden transition-[width] duration-300 ${sidebarOpen ? "w-[240px]" : "w-0"}`}>
-            <Sidebar view={view} onNavigate={setView} onOpenPlaylist={openPlaylist} selectedID={selectedPlaylist?.id} />
-          </div>
+      <div className={`relative z-10 flex h-full flex-col ${cursorHidden ? "cursor-none" : ""}`}>
+        {!immersive && (
+          <TitleBar title={player?.title ?? ""} artist={player?.artist ?? ""} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
+        )}
+        <div className={`flex min-h-0 flex-1 ${immersive ? "" : "gap-5 px-5 pb-5"}`}>
+          {!immersive && (
+            <div className={`shrink-0 overflow-hidden transition-[width] duration-300 ${sidebarOpen ? "w-[240px]" : "w-0"}`}>
+              <Sidebar view={view} onNavigate={setView} onOpenPlaylist={openPlaylist} selectedID={selectedPlaylist?.id} />
+            </div>
+          )}
           <main className="min-h-0 min-w-0 flex-1">
             {view === "home" ? (
               <HomeView
@@ -79,6 +149,8 @@ export default function App() {
               <AccountView onOpenPlaylist={openPlaylistByID} />
             ) : (
               <LyricsView
+                immersive={immersive}
+                onExitImmersive={() => setImmersive(false)}
                 player={player}
                 lyrics={lyrics}
                 positionSec={positionSec}

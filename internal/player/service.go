@@ -379,6 +379,19 @@ func (s *Service) ToggleFullscreen() {
 	}
 }
 
+// SetFullscreen sets the main window fullscreen state.
+func (s *Service) SetFullscreen(want bool) {
+	if s.ui == nil {
+		return
+	}
+	if want && !s.ui.IsFullscreen() {
+		s.ui.Fullscreen()
+	}
+	if !want && s.ui.IsFullscreen() {
+		s.ui.UnFullscreen()
+	}
+}
+
 // Quit closes the application.
 func (s *Service) Quit() {
 	s.ytm.PrepareQuit()

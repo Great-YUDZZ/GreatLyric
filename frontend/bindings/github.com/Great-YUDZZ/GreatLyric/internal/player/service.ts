@@ -172,6 +172,13 @@ export function Seek(sec: number): $CancellablePromise<void> {
 }
 
 /**
+ * SetFullscreen sets the main window fullscreen state.
+ */
+export function SetFullscreen(want: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1082850775, want);
+}
+
+/**
  * SetOffset saves a lyric offset in milliseconds for a song.
  */
 export function SetOffset(title: string, artist: string, ms: number): $CancellablePromise<void> {

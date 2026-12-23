@@ -170,9 +170,7 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
     return (
       <div className="flex h-full flex-col">
         <StageLabel />
-        <div className="mt-4 flex-1 overflow-y-auto whitespace-pre-wrap pr-2 text-[15px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          {lyrics.plain}
-        </div>
+        <PlainLyrics text={lyrics.plain} />
       </div>
     );
   }
@@ -274,6 +272,53 @@ const LyricRow = memo(function LyricRow({ line, index, focus, browsing, onSelect
 
 function singerColor(singer: number): string {
   return singer > 0 ? "var(--singer-2)" : "var(--text)";
+}
+
+// Unsynchronised lyrics scroll at a reading pace until the user takes over.
+function PlainLyrics({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [auto, setAuto] = useState(true);
+
+  useEffect(() => {
+    if (!auto) return;
+    const el = ref.current;
+    if (!el) return;
+    let resetTimer = 0;
+    const id = window.setInterval(() => {
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 0) return;
+      if (el.scrollTop >= max - 4) {
+        window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => el.scrollTo({ top: 0, behavior: "smooth" }), 2000);
+        return;
+      }
+      el.scrollBy({ top: Math.max(24, el.clientHeight * 0.09), behavior: "smooth" });
+    }, 4000);
+    return () => {
+      window.clearInterval(id);
+      window.clearTimeout(resetTimer);
+    };
+  }, [auto, text]);
+
+  return (
+    <div className="relative mt-4 min-h-0 flex-1">
+      <div
+        ref={ref}
+        onWheel={() => setAuto(false)}
+        onTouchMove={() => setAuto(false)}
+        className="h-full overflow-y-auto whitespace-pre-wrap pr-2 text-[15px] leading-relaxed"
+        style={{ color: "var(--text-muted)" }}
+      >
+        {text}
+      </div>
+      <button
+        onClick={() => setAuto((a) => !a)}
+        className="glass-strong absolute bottom-2 right-2 rounded-full px-3 py-1 text-[11px] font-semibold"
+      >
+        {auto ? "Jeda auto-scroll" : "Lanjut auto-scroll"}
+      </button>
+    </div>
+  );
 }
 
 function InstrumentalGap({
