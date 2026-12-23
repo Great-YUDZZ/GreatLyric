@@ -54,7 +54,6 @@ export default function App() {
       if (isTyping()) return;
       switch (e.key) {
         case " ":
-          if ((document.activeElement as HTMLElement | null)?.tagName === "BUTTON") return;
           e.preventDefault();
           void PlayerService.PlayPause();
           break;
@@ -68,6 +67,7 @@ export default function App() {
           break;
         case "f":
         case "F":
+          (document.activeElement as HTMLElement | null)?.blur();
           setImmersive((v) => {
             if (!v) setView("lyrics");
             return !v;

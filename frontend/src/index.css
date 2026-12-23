@@ -66,6 +66,12 @@ body,
   height: 100%;
 }
 
+/* Forced so buttons and links cannot bring the pointer back. */
+.cursor-none,
+.cursor-none * {
+  cursor: none !important;
+}
+
 body {
   margin: 0;
   overflow: hidden;

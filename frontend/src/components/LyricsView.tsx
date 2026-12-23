@@ -20,7 +20,7 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { immersive, onExitImmersive, player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, onChangeOffset, onSeek, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
 
   if (immersive) {
     return (
@@ -33,12 +33,6 @@ export function LyricsView(props: LyricsViewProps) {
           onSeek={onSeek}
           onOpenYouTube={onOpenYouTube}
         />
-        <button
-          onClick={onExitImmersive}
-          className="glass-strong absolute right-6 top-6 rounded-full px-4 py-2 text-xs font-semibold"
-        >
-          Keluar (Esc)
-        </button>
       </div>
     );
   }
