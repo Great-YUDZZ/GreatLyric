@@ -258,12 +258,22 @@ func (c *Controller) PrepareQuit() {
 	c.allowClose.Store(true)
 }
 
-func (c *Controller) PlayPause() { c.exec(controlJS("playpause")) }
-func (c *Controller) Next()      { c.exec(controlJS("next")) }
-func (c *Controller) Previous()  { c.exec(controlJS("prev")) }
+func (c *Controller) PlayPause() {
+	log.Printf("ytm: command playpause")
+	c.exec(controlJS("playpause"))
+}
+func (c *Controller) Next() {
+	log.Printf("ytm: command next")
+	c.exec(controlJS("next"))
+}
+func (c *Controller) Previous() {
+	log.Printf("ytm: command previous")
+	c.exec(controlJS("prev"))
+}
 
 // Seek moves the video to an absolute position in seconds.
 func (c *Controller) Seek(sec float64) {
+	log.Printf("ytm: command seek %.2f", sec)
 	c.exec(c.seekJS(sec))
 }
 
@@ -276,6 +286,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 	if c.win == nil {
 		return fmt.Errorf("YouTube Music window is not ready")
 	}
+	log.Printf("ytm: play playlist %q", id)
 	c.mu.Lock()
 	c.pendingPlaylist = id
 	c.mu.Unlock()
@@ -310,6 +321,7 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	if playlistID != "" {
 		target += "&list=" + url.QueryEscape(playlistID)
 	}
+	log.Printf("ytm: play video %q list %q", videoID, playlistID)
 	c.mu.Lock()
 	c.pendingPlaylist = ""
 	c.mu.Unlock()
@@ -448,12 +460,17 @@ const probeJS = `(function () {
     for (var i = 0; i < parts.length; i++) { sec = sec * 60 + (parts[i] || 0); }
     return sec;
   };
+  var scanTries = 0;
   var scanPlaylist = function () {
+    scanTries++;
     var listID = '';
     try { listID = new URL(location.href).searchParams.get('list') || ''; } catch (e) {}
     var els = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
     if (!els.length) { els = document.querySelectorAll('ytmusic-responsive-list-item-renderer'); }
-    if (!els.length) { return; }
+    if (!els.length) {
+      if (scanTries === 4) { post({ kind: 'playlist', playlistId: listID, items: [] }); }
+      return;
+    }
     var items = [];
     for (var i = 0; i < els.length && i < 500; i++) {
       var el = els[i];

@@ -2,7 +2,6 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { ExternalLink, LocateFixed, Mic2, Music2 } from "lucide-react";
 import type { LyricLine, LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
-import { findWordState } from "../lib/wordState";
 
 interface LyricsStageProps {
   lyrics: LyricsResult | null;
@@ -26,12 +25,10 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
   const [padY, setPadY] = useState(0);
   const [active, setActive] = useState(-1);
   const [browseFocus, setBrowseFocus] = useState(-1);
-  const [wordIndex, setWordIndex] = useState(-1);
-  const [wordProgress, setWordProgress] = useState(0);
 
   const lines = lyrics?.synced ?? [];
 
-  // Poll the live clock at 10 Hz and only re-render when something changes.
+  // Poll the live clock at 10 Hz and only re-render when the line changes.
   useEffect(() => {
     let raf = 0;
     let last = 0;
@@ -41,14 +38,6 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
         const pos = getPosition() + offsetMs / 1000;
         const index = findActiveLine(lines, pos);
         setActive((prev) => (prev === index ? prev : index));
-        const words = index >= 0 ? lines[index]?.words : undefined;
-        if (words && words.length > 0) {
-          const ws = findWordState(words, pos);
-          setWordIndex((prev) => (prev === ws.wordIndex ? prev : ws.wordIndex));
-          setWordProgress(ws.wordProgress);
-        } else {
-          setWordIndex((prev) => (prev === -1 ? prev : -1));
-        }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -207,11 +196,8 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
                 <LyricRow
                   line={line}
                   index={i}
-                  active={active}
                   focus={following ? active : browseFocus}
                   browsing={!following}
-                  wordIndex={i === active ? wordIndex : -1}
-                  wordProgress={i === active ? wordProgress : 0}
                   onSelect={handleSelect}
                   registerRef={registerRef}
                 />
@@ -246,46 +232,27 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
 interface LyricRowProps {
   line: LyricLine;
   index: number;
-  active: number;
   focus: number;
   browsing: boolean;
-  wordIndex: number;
-  wordProgress: number;
   onSelect: (index: number) => void;
   registerRef: (index: number, el: HTMLButtonElement | null) => void;
 }
 
-// Memoised so the 10 Hz position updates only touch the active row.
-const LyricRow = memo(function LyricRow({
-  line,
-  index,
-  active,
-  focus,
-  browsing,
-  wordIndex,
-  wordProgress,
-  onSelect,
-  registerRef,
-}: LyricRowProps) {
+const LyricRow = memo(function LyricRow({ line, index, focus, browsing, onSelect, registerRef }: LyricRowProps) {
   const isFocus = index === focus;
-  const isActive = index === active;
   const dist = focus >= 0 ? Math.abs(index - focus) : index;
   const visible = browsing || dist <= 5;
   const blurPx = isFocus ? 0 : Math.min(4.5, dist * 1.15);
   const opacity = isFocus ? 1 : Math.max(0.12, 0.72 - dist * 0.14);
   const scale = isFocus ? 1 : Math.max(0.8, 0.96 - dist * 0.038);
   const lineColor = isFocus ? singerColor(line.singer ?? 0) : "var(--text-muted)";
-  const words = line.words ?? [];
-  const rtl = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/.test(line.text);
 
   return (
     <button
       ref={(el) => registerRef(index, el)}
       onClick={() => onSelect(index)}
       dir="auto"
-      className={`lyric-row group relative block w-full text-center font-display tracking-[-0.02em] motion-reduce:transition-none ${
-        line.backing ? "lyric-backing" : ""
-      }`}
+      className="lyric-row group relative block w-full text-center font-display tracking-[-0.02em] motion-reduce:transition-none"
       style={{
         padding: "10px 0",
         fontSize: line.backing ? "clamp(16px, 1.7vw, 24px)" : "clamp(20px, 2.2vw, 32px)",
@@ -300,46 +267,7 @@ const LyricRow = memo(function LyricRow({
         transition: "opacity 200ms ease, transform 200ms ease, color 200ms ease, background 160ms ease",
       }}
     >
-      {isActive && words.length > 0 ? (
-        <span style={{ whiteSpace: "pre-wrap" }}>
-          {words.map((word, wi) => {
-            const done = wi < wordIndex;
-            const current = wi === wordIndex;
-            const p = done ? 1 : current ? wordProgress : 0;
-            const pct = Math.min(100, Math.max(0, p * 100));
-            return (
-              <span
-                key={wi}
-                style={{
-                  position: "relative",
-                  display: "inline-block",
-                  whiteSpace: "pre",
-                  transform: current ? `scale(${(1 + 0.06 * Math.sin(Math.PI * wordProgress)).toFixed(3)})` : undefined,
-                  filter: current ? `drop-shadow(0 0 ${(6 + 10 * wordProgress).toFixed(1)}px hsl(var(--h) 70% 70% / 0.45))` : undefined,
-                  transition: "transform 100ms linear, filter 100ms linear",
-                }}
-              >
-                <span style={{ color: "var(--text-muted)" }}>{word.text}</span>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    overflow: "hidden",
-                    color: lineColor,
-                    clipPath: rtl ? `inset(0 0 0 ${100 - pct}%)` : `inset(0 ${100 - pct}% 0 0)`,
-                    transition: "clip-path 140ms linear",
-                  }}
-                >
-                  {word.text}
-                </span>
-              </span>
-            );
-          })}
-        </span>
-      ) : (
-        line.text
-      )}
+      {line.text}
     </button>
   );
 });
