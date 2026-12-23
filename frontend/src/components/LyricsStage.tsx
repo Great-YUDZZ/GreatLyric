@@ -233,23 +233,8 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
           </button>
         )}
       </div>
-
-      <div className="mono mt-3 flex items-center justify-between gap-3 text-[10px]" style={{ color: "var(--text-dim)" }}>
-        <span className="truncate">Lirik: {providerLabel(lyrics.source)}</span>
-        <span className="truncate">
-          {player.artist}
-          {player.album ? ` - ${player.album}` : ""}
-        </span>
-      </div>
     </div>
   );
-}
-
-function providerLabel(source?: string): string {
-  if (!source) return "-";
-  if (source.startsWith("lrclib")) return "LRCLIB";
-  if (source === "cache") return "cache lokal";
-  return source;
 }
 
 interface LyricRowProps {
