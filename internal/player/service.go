@@ -345,6 +345,12 @@ func (s *Service) DeletePlaylist(id string) error {
 
 // PlayPlaylist starts a playlist in the hidden YouTube Music window.
 func (s *Service) PlayPlaylist(id string) error {
+	s.mu.Lock()
+	_, scanned := s.playlistContents[id]
+	s.mu.Unlock()
+	if scanned {
+		return s.ytm.PlayPlaylistDirect(id)
+	}
 	return s.ytm.PlayPlaylist(id)
 }
 

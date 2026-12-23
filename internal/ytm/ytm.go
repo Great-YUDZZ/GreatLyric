@@ -72,6 +72,7 @@ type Controller struct {
 
 	mu              sync.Mutex
 	navigated       bool
+	pendingAutoplay bool
 	last            State
 	lastMsgAt       time.Time
 	allowClose      atomic.Bool
@@ -149,12 +150,18 @@ func (c *Controller) Start(app *application.App) {
 	c.win.OnWindowEvent(events.Linux.WindowLoadFinished, func(event *application.WindowEvent) {
 		c.mu.Lock()
 		navigated := c.navigated
+		autoplay := c.pendingAutoplay
+		c.pendingAutoplay = false
 		c.mu.Unlock()
 		if !navigated {
 			return
 		}
 		log.Printf("ytm: page loaded, injecting probe script")
 		c.win.ExecJS(c.injectJS)
+		if autoplay {
+			log.Printf("ytm: ensuring playback after navigation")
+			c.win.ExecJS(autoplayJS)
+		}
 	})
 }
 
@@ -348,6 +355,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 	log.Printf("ytm: play playlist %q", id)
 	c.mu.Lock()
 	c.pendingPlaylist = id
+	c.pendingAutoplay = true
 	c.mu.Unlock()
 	c.win.SetURL("https://music.youtube.com/playlist?list=" + url.QueryEscape(id))
 
@@ -383,8 +391,26 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	log.Printf("ytm: play video %q list %q", videoID, playlistID)
 	c.mu.Lock()
 	c.pendingPlaylist = ""
+	c.pendingAutoplay = true
 	c.mu.Unlock()
 	c.win.SetURL(target)
+	return nil
+}
+
+// PlayPlaylistDirect starts a playlist without rescanning its contents.
+func (c *Controller) PlayPlaylistDirect(id string) error {
+	if !playlistIDPattern.MatchString(id) {
+		return fmt.Errorf("invalid playlist id")
+	}
+	if c.win == nil {
+		return fmt.Errorf("YouTube Music window is not ready")
+	}
+	log.Printf("ytm: play playlist direct %q", id)
+	c.mu.Lock()
+	c.pendingPlaylist = ""
+	c.pendingAutoplay = true
+	c.mu.Unlock()
+	c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
 	return nil
 }
 
@@ -427,6 +453,25 @@ func controlJS(action string) string {
   }
 })()`, action)
 }
+
+// autoplayJS makes sure a track starts after we navigate to it. YouTube Music
+// keeps the previous pause state, so a programmatic navigation can land on a
+// paused player.
+const autoplayJS = `(function () {
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    var v = document.querySelector('video');
+    if (v && !v.paused) { clearInterval(timer); return; }
+    if (v && v.duration > 0) {
+      var b = document.querySelector('#play-pause-button');
+      if (b) { (b.querySelector('button') || b).click(); }
+      clearInterval(timer);
+      return;
+    }
+    if (tries > 20) { clearInterval(timer); }
+  }, 500);
+})();`
 
 // probeJS is injected into the YouTube Music page. It reads Media Session
 // metadata and the <video> element, then posts compact JSON to Go. The page is
@@ -544,12 +589,17 @@ const probeJS = `(function () {
       }
       var titleEl = el.querySelector('#song-title, yt-formatted-string.title, .title');
       var bylineEl = el.querySelector('#byline, yt-formatted-string.byline, .byline');
-      var durEl = el.querySelector('#duration, .time-column yt-formatted-string, yt-formatted-string.duration');
+      var durEl = el.querySelector('#duration, .time-column yt-formatted-string, yt-formatted-string.duration, .time-column');
+      var durText = durEl ? durEl.textContent : '';
+      if (!/\d/.test(durText)) {
+        var found = (el.textContent || '').match(/\d{1,2}:\d{2}/g);
+        durText = found ? found[found.length - 1] : '';
+      }
       items.push({
         videoId: vid,
         title: titleEl ? titleEl.textContent.trim() : '',
         artist: bylineEl ? bylineEl.textContent.trim() : '',
-        durationSec: parseDuration(durEl ? durEl.textContent : '')
+        durationSec: parseDuration(durText)
       });
     }
     post({ kind: 'playlist', playlistId: listID, items: items });
