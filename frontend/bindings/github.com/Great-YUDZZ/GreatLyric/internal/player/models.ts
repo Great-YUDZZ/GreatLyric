@@ -23,6 +23,32 @@ export interface GoogleStatus {
 }
 
 /**
+ * QueueEntry is one playable item in the editable session queue. The ID is a
+ * stable handle for UI operations (remove, reorder, play now) and stays unique
+ * even when the same video appears twice in a playlist.
+ */
+export interface QueueEntry {
+    "id": string;
+    "videoId": string;
+    "title": string;
+    "artist": string;
+    "durationSec": number;
+}
+
+/**
+ * QueueSnapshot is the full queue state sent to the UI. Entries keep their
+ * playback order; CurrentIndex points at the entry that is playing (or -1).
+ * Entries after CurrentIndex are the upcoming songs.
+ */
+export interface QueueSnapshot {
+    "playlistId": string;
+    "active": boolean;
+    "currentIndex": number;
+    "edited": boolean;
+    "entries": QueueEntry[] | null;
+}
+
+/**
  * Snapshot is what the UI asks for on mount.
  */
 export interface Snapshot {
@@ -31,4 +57,5 @@ export interface Snapshot {
     "theme": theme$0.Palette;
     "offsetMs": number;
     "playlists": store$0.Playlist[] | null;
+    "queue": QueueSnapshot;
 }

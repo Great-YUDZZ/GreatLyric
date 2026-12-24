@@ -10,6 +10,7 @@ import { Sidebar, type View } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { usePlayer } from "./hooks/usePlayer";
 import { usePlaylistContents } from "./hooks/usePlaylistContents";
+import { useQueue } from "./hooks/useQueue";
 import { useTheme } from "./hooks/useTheme";
 import type { Playlist } from "./types";
 
@@ -19,6 +20,7 @@ export default function App() {
   const [view, setView] = useState<View>("home");
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const contents = usePlaylistContents(selectedPlaylist?.id ?? null);
+  const queue = useQueue();
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("gl-sidebar") !== "closed");
   const [immersive, setImmersive] = useState(false);
   const [cursorHidden, setCursorHidden] = useState(false);
@@ -159,10 +161,13 @@ export default function App() {
                 positionSec={positionSec}
                 getPosition={getPosition}
                 offsetMs={offsetMs}
-                contents={contents}
+                queue={queue}
                 onChangeOffset={(delta) => void changeOffset(delta)}
                 onSeek={seek}
-                onPlayItem={(videoID) => selectedPlaylist && void PlayerService.PlayPlaylistItem(videoID, selectedPlaylist.id)}
+                onPlayQueueEntry={(entryID) => void PlayerService.PlayQueueItem(entryID).catch(console.error)}
+                onRemoveQueueEntry={(entryID) => void PlayerService.RemoveQueueItem(entryID).catch(console.error)}
+                onReorderQueue={(entryIDs) => void PlayerService.ReorderQueue(entryIDs).catch(console.error)}
+                onResetQueue={() => void PlayerService.ResetQueue().catch(console.error)}
                 onPlayPause={playPause}
                 onNext={() => void PlayerService.Next()}
                 onPrevious={() => void PlayerService.Previous()}

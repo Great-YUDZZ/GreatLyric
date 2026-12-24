@@ -8,5 +8,7 @@ export {
 
 export type {
     GoogleStatus,
+    QueueEntry,
+    QueueSnapshot,
     Snapshot
 } from "./models.js";

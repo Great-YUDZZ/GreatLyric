@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ListMusic } from "lucide-react";
-import type { LyricsResult, PlaylistContents, PlayerState } from "../types";
+import type { LyricsResult, PlayerState, QueueSnapshot } from "../types";
 import { AlbumCard } from "./AlbumCard";
 import { LyricsStage } from "./LyricsStage";
 import { PlayerDock } from "./PlayerDock";
@@ -14,10 +14,13 @@ interface LyricsViewProps {
   positionSec: number;
   getPosition: () => number;
   offsetMs: number;
-  contents: PlaylistContents | null;
+  queue: QueueSnapshot;
   onChangeOffset: (deltaMs: number) => void;
   onSeek: (sec: number) => void;
-  onPlayItem: (videoID: string) => void;
+  onPlayQueueEntry: (entryID: string) => void;
+  onRemoveQueueEntry: (entryID: string) => void;
+  onReorderQueue: (entryIDs: string[]) => void;
+  onResetQueue: () => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -25,7 +28,7 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, contents, onChangeOffset, onSeek, onPlayItem, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
   const [queueOpen, setQueueOpen] = useState(false);
 
   if (immersive) {
@@ -76,9 +79,11 @@ export function LyricsView(props: LyricsViewProps) {
         <QueuePanel
           open={queueOpen}
           onClose={() => setQueueOpen(false)}
-          contents={contents}
-          player={player}
-          onPlayItem={onPlayItem}
+          queue={queue}
+          onPlayEntry={onPlayQueueEntry}
+          onRemoveEntry={onRemoveQueueEntry}
+          onReorder={onReorderQueue}
+          onReset={onResetQueue}
         />
       </section>
     </div>

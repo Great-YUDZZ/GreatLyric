@@ -67,6 +67,13 @@ export function GetPlaylistContents(id: string): $CancellablePromise<ytm$0.Playl
 }
 
 /**
+ * GetQueue returns the current session queue.
+ */
+export function GetQueue(): $CancellablePromise<$models.QueueSnapshot> {
+    return $Call.ByID(381715449);
+}
+
+/**
  * GetSettings returns the saved user settings.
  */
 export function GetSettings(): $CancellablePromise<store$0.Settings> {
@@ -130,7 +137,8 @@ export function MoveProvider(id: string, delta: number): $CancellablePromise<voi
 }
 
 /**
- * Next skips to the next track.
+ * Next skips to the next track in the edited queue order when a queue is
+ * active, and falls back to YouTube Music's own next otherwise.
  */
 export function Next(): $CancellablePromise<void> {
     return $Call.ByID(1255038111);
@@ -144,7 +152,9 @@ export function OnPlayerState(st: ytm$0.State): $CancellablePromise<void> {
 }
 
 /**
- * OnPlaylistContents stores a scanned playlist and notifies the UI.
+ * OnPlaylistContents stores a scanned playlist and notifies the UI. Scans
+ * repeat while a playlist page is open, so they only seed the session queue
+ * when it has no entries yet and must never reset user edits.
  */
 export function OnPlaylistContents(pc: ytm$0.PlaylistContents): $CancellablePromise<void> {
     return $Call.ByID(2830358795, pc);
@@ -158,21 +168,33 @@ export function PlayPause(): $CancellablePromise<void> {
 }
 
 /**
- * PlayPlaylist starts a playlist in the hidden YouTube Music window.
+ * PlayPlaylist starts a playlist in the hidden YouTube Music window and
+ * (re)builds the session queue from its scanned contents. Pressing play on a
+ * playlist therefore restores the original order.
  */
 export function PlayPlaylist(id: string): $CancellablePromise<void> {
     return $Call.ByID(1070443618, id);
 }
 
 /**
- * PlayPlaylistItem plays one track from a playlist.
+ * PlayPlaylistItem plays one track from a playlist. When the queue already
+ * belongs to that playlist its edited order is kept and only the current
+ * position moves; otherwise the queue is seeded from the scanned contents.
  */
 export function PlayPlaylistItem(videoID: string, playlistID: string): $CancellablePromise<void> {
     return $Call.ByID(2740129497, videoID, playlistID);
 }
 
 /**
- * Previous goes back to the previous track.
+ * PlayQueueItem plays one upcoming entry right now.
+ */
+export function PlayQueueItem(entryID: string): $CancellablePromise<void> {
+    return $Call.ByID(1279571460, entryID);
+}
+
+/**
+ * Previous goes back in the edited queue order. Past five seconds into the
+ * track it restarts the current song instead, like most players.
  */
 export function Previous(): $CancellablePromise<void> {
     return $Call.ByID(3703211319);
@@ -201,10 +223,36 @@ export function ReloadLyrics(): $CancellablePromise<void> {
 }
 
 /**
+ * RemoveQueueItem drops an upcoming entry from this session's queue. The
+ * original YouTube playlist is never modified. The playing entry and entries
+ * that already played cannot be removed.
+ */
+export function RemoveQueueItem(entryID: string): $CancellablePromise<void> {
+    return $Call.ByID(2189927802, entryID);
+}
+
+/**
  * RenamePlaylist changes the display name of a saved playlist.
  */
 export function RenamePlaylist(id: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(24621666, id, name);
+}
+
+/**
+ * ReorderQueue replaces the order of the upcoming entries. entryIDs must be
+ * exactly the upcoming entry IDs in their new order; the already played part
+ * and the current entry keep their positions.
+ */
+export function ReorderQueue(entryIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1921710412, entryIDs);
+}
+
+/**
+ * ResetQueue restores the playlist's original scanned order, undoing removes
+ * and reordering from this session.
+ */
+export function ResetQueue(): $CancellablePromise<void> {
+    return $Call.ByID(902925672);
 }
 
 /**

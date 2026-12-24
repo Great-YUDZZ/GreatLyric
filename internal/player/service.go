@@ -25,6 +25,7 @@ type Snapshot struct {
 	Theme     theme.Palette    `json:"theme"`
 	OffsetMS  int64            `json:"offsetMs"`
 	Playlists []store.Playlist `json:"playlists"`
+	Queue     QueueSnapshot    `json:"queue"`
 }
 
 // Service is bound to the frontend and also receives YouTube Music callbacks.
@@ -55,6 +56,13 @@ type Service struct {
 	palette      theme.Palette
 
 	playlistContents map[string]ytm.PlaylistContents
+
+	queueEntries    []QueueEntry
+	queuePlaylistID string
+	queueActive     bool
+	queueIndex      int
+	queueSeq        int
+	expectedEntryID string
 }
 
 // Deps groups the service dependencies to keep the constructor readable.
@@ -145,6 +153,7 @@ func (s *Service) OnPlayerState(st ytm.State) {
 	}
 
 	s.emit("player:state", st)
+	s.onTrackChanged(prev, st)
 
 	if st.Title == "" || st.Artist == "" {
 		s.mu.Lock()
@@ -276,17 +285,36 @@ func (s *Service) Snapshot() Snapshot {
 	if s.store != nil {
 		playlists = s.store.List()
 	}
-	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists}
+	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked()}
 }
 
 // PlayPause toggles playback.
 func (s *Service) PlayPause() { s.ytm.PlayPause() }
 
-// Next skips to the next track.
-func (s *Service) Next() { s.ytm.Next() }
+// Next skips to the next track in the edited queue order when a queue is
+// active, and falls back to YouTube Music's own next otherwise.
+func (s *Service) Next() {
+	if s.playAdjacentInQueue(1) {
+		return
+	}
+	s.ytm.Next()
+}
 
-// Previous goes back to the previous track.
-func (s *Service) Previous() { s.ytm.Previous() }
+// Previous goes back in the edited queue order. Past five seconds into the
+// track it restarts the current song instead, like most players.
+func (s *Service) Previous() {
+	s.mu.Lock()
+	pos := s.last.PositionSec
+	s.mu.Unlock()
+	if pos > 5 {
+		s.ytm.Seek(0)
+		return
+	}
+	if s.playAdjacentInQueue(-1) {
+		return
+	}
+	s.ytm.Previous()
+}
 
 // Seek moves playback to an absolute position in seconds.
 func (s *Service) Seek(sec float64) { s.ytm.Seek(sec) }
@@ -343,18 +371,34 @@ func (s *Service) DeletePlaylist(id string) error {
 	return nil
 }
 
-// PlayPlaylist starts a playlist in the hidden YouTube Music window.
+// PlayPlaylist starts a playlist in the hidden YouTube Music window and
+// (re)builds the session queue from its scanned contents. Pressing play on a
+// playlist therefore restores the original order.
 func (s *Service) PlayPlaylist(id string) error {
 	s.mu.Lock()
-	_, scanned := s.playlistContents[id]
+	pc, scanned := s.playlistContents[id]
+	if scanned {
+		s.startQueueLocked(pc)
+	} else {
+		s.queuePlaylistID = id
+		s.queueActive = true
+		s.queueEntries = nil
+		s.queueIndex = -1
+		s.expectedEntryID = ""
+	}
+	snap := s.queueSnapshotLocked()
 	s.mu.Unlock()
+	s.emitQueue(snap)
+
 	if scanned {
 		return s.ytm.PlayPlaylistDirect(id)
 	}
 	return s.ytm.PlayPlaylist(id)
 }
 
-// OnPlaylistContents stores a scanned playlist and notifies the UI.
+// OnPlaylistContents stores a scanned playlist and notifies the UI. Scans
+// repeat while a playlist page is open, so they only seed the session queue
+// when it has no entries yet and must never reset user edits.
 func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 	if pc.ID == "" || len(pc.Items) == 0 {
 		return
@@ -364,7 +408,17 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 		s.playlistContents = map[string]ytm.PlaylistContents{}
 	}
 	s.playlistContents[pc.ID] = pc
+	seeded := false
+	if s.queueActive && s.queuePlaylistID == pc.ID && len(s.queueEntries) == 0 {
+		s.startQueueLocked(pc)
+		seeded = true
+	}
+	snap := s.queueSnapshotLocked()
 	s.mu.Unlock()
+	if seeded {
+		log.Printf("queue: seeded from playlist %q with %d entries", pc.ID, len(pc.Items))
+		s.emitQueue(snap)
+	}
 	s.emit("playlist:contents", pc)
 }
 
@@ -379,9 +433,53 @@ func (s *Service) GetPlaylistContents(id string) *ytm.PlaylistContents {
 	return &pc
 }
 
-// PlayPlaylistItem plays one track from a playlist.
+// PlayPlaylistItem plays one track from a playlist. When the queue already
+// belongs to that playlist its edited order is kept and only the current
+// position moves; otherwise the queue is seeded from the scanned contents.
 func (s *Service) PlayPlaylistItem(videoID, playlistID string) error {
-	return s.ytm.PlayVideo(videoID, playlistID)
+	s.mu.Lock()
+	if playlistID == "" {
+		s.queueActive = false
+		s.queueIndex = -1
+		s.queuePlaylistID = ""
+		s.queueEntries = nil
+		s.expectedEntryID = ""
+		s.mu.Unlock()
+		return s.ytm.PlayVideo(videoID, playlistID)
+	}
+	if !s.queueActive || s.queuePlaylistID != playlistID {
+		if pc, ok := s.playlistContents[playlistID]; ok {
+			s.startQueueLocked(pc)
+		} else {
+			s.queuePlaylistID = playlistID
+			s.queueActive = true
+			s.queueEntries = nil
+			s.queueIndex = -1
+			s.expectedEntryID = ""
+		}
+	}
+	prevIndex, prevExpected := s.queueIndex, s.expectedEntryID
+	var entry *QueueEntry
+	if idx := s.findQueueByVideoLocked(videoID, s.queueIndex); idx >= 0 {
+		e := s.playQueueEntryLocked(idx)
+		entry = &e
+	}
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+
+	if err := s.ytm.PlayVideo(videoID, playlistID); err != nil {
+		if entry != nil {
+			s.mu.Lock()
+			if s.expectedEntryID == entry.ID {
+				s.expectedEntryID = prevExpected
+				s.queueIndex = prevIndex
+			}
+			s.mu.Unlock()
+		}
+		return err
+	}
+	return nil
 }
 
 // GoogleStatus reports whether OAuth credentials and a token are available.

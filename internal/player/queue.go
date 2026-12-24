@@ -1,0 +1,389 @@
+package player
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
+)
+
+// QueueEntry is one playable item in the editable session queue. The ID is a
+// stable handle for UI operations (remove, reorder, play now) and stays unique
+// even when the same video appears twice in a playlist.
+type QueueEntry struct {
+	ID          string  `json:"id"`
+	VideoID     string  `json:"videoId"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	DurationSec float64 `json:"durationSec"`
+}
+
+// QueueSnapshot is the full queue state sent to the UI. Entries keep their
+// playback order; CurrentIndex points at the entry that is playing (or -1).
+// Entries after CurrentIndex are the upcoming songs.
+type QueueSnapshot struct {
+	PlaylistID   string       `json:"playlistId"`
+	Active       bool         `json:"active"`
+	CurrentIndex int          `json:"currentIndex"`
+	Edited       bool         `json:"edited"`
+	Entries      []QueueEntry `json:"entries"`
+}
+
+// startQueueLocked (re)builds the queue from a scanned playlist. Caller holds mu.
+func (s *Service) startQueueLocked(pc ytm.PlaylistContents) {
+	entries := make([]QueueEntry, 0, len(pc.Items))
+	for _, item := range pc.Items {
+		s.queueSeq++
+		entries = append(entries, QueueEntry{
+			ID:          fmt.Sprintf("q%d", s.queueSeq),
+			VideoID:     item.VideoID,
+			Title:       item.Title,
+			Artist:      item.Artist,
+			DurationSec: item.DurationSec,
+		})
+	}
+	s.queueEntries = entries
+	s.queuePlaylistID = pc.ID
+	s.queueActive = true
+	s.queueIndex = -1
+	s.expectedEntryID = ""
+}
+
+// queueSnapshotLocked copies the current queue for the UI. Caller holds mu.
+func (s *Service) queueSnapshotLocked() QueueSnapshot {
+	entries := make([]QueueEntry, len(s.queueEntries))
+	copy(entries, s.queueEntries)
+	idx := -1
+	if s.queueActive {
+		idx = s.queueIndex
+	}
+	return QueueSnapshot{
+		PlaylistID:   s.queuePlaylistID,
+		Active:       s.queueActive,
+		CurrentIndex: idx,
+		Edited:       s.queueEditedLocked(),
+		Entries:      entries,
+	}
+}
+
+// queueEditedLocked reports whether the session order differs from the
+// scanned playlist (reordered or items removed). Caller holds mu.
+func (s *Service) queueEditedLocked() bool {
+	pc, ok := s.playlistContents[s.queuePlaylistID]
+	if !ok {
+		return false
+	}
+	if len(s.queueEntries) != len(pc.Items) {
+		return true
+	}
+	for i, e := range s.queueEntries {
+		if e.VideoID != pc.Items[i].VideoID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) emitQueue(snap QueueSnapshot) {
+	s.emit("queue:changed", snap)
+}
+
+// GetQueue returns the current session queue.
+func (s *Service) GetQueue() QueueSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.queueSnapshotLocked()
+}
+
+// findQueueEntryLocked returns the index of an entry ID, or -1. Caller holds mu.
+func (s *Service) findQueueEntryLocked(id string) int {
+	for i, e := range s.queueEntries {
+		if e.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// findQueueByVideoLocked finds an entry by video ID, preferring the first
+// occurrence after `after`. Caller holds mu.
+func (s *Service) findQueueByVideoLocked(videoID string, after int) int {
+	for i := after + 1; i < len(s.queueEntries); i++ {
+		if s.queueEntries[i].VideoID == videoID {
+			return i
+		}
+	}
+	for i := 0; i <= after && i < len(s.queueEntries); i++ {
+		if s.queueEntries[i].VideoID == videoID {
+			return i
+		}
+	}
+	return -1
+}
+
+// upcomingStartLocked is the index where upcoming (not yet played) entries
+// begin: right after the current entry, or the whole list when nothing from
+// the queue is playing yet. Caller holds mu.
+func (s *Service) upcomingStartLocked() int {
+	if s.queueIndex >= 0 {
+		return s.queueIndex + 1
+	}
+	return 0
+}
+
+// playQueueEntryLocked marks an entry as the expected next track. Caller
+// holds mu and must navigate after unlocking.
+func (s *Service) playQueueEntryLocked(index int) QueueEntry {
+	entry := s.queueEntries[index]
+	s.queueIndex = index
+	s.expectedEntryID = entry.ID
+	return entry
+}
+
+// navigateToEntry plays an entry in the hidden window and reverts the
+// optimistic queue position when navigation is refused.
+func (s *Service) navigateToEntry(entry QueueEntry, playlistID string, prevIndex int, prevExpected string) error {
+	if s.ytm == nil {
+		return fmt.Errorf("pemutar YouTube Music belum siap")
+	}
+	if err := s.ytm.PlayVideo(entry.VideoID, playlistID); err != nil {
+		s.mu.Lock()
+		if s.expectedEntryID == entry.ID {
+			s.expectedEntryID = prevExpected
+			s.queueIndex = prevIndex
+			if s.queueIndex >= len(s.queueEntries) {
+				s.queueIndex = len(s.queueEntries) - 1
+			}
+		}
+		s.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// PlayQueueItem plays one upcoming entry right now.
+func (s *Service) PlayQueueItem(entryID string) error {
+	s.mu.Lock()
+	if !s.queueActive {
+		s.mu.Unlock()
+		return fmt.Errorf("antrean belum aktif")
+	}
+	idx := s.findQueueEntryLocked(entryID)
+	if idx < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("lagu tidak ditemukan di antrean")
+	}
+	prevIndex, prevExpected := s.queueIndex, s.expectedEntryID
+	entry := s.playQueueEntryLocked(idx)
+	playlistID := s.queuePlaylistID
+	s.mu.Unlock()
+
+	if err := s.navigateToEntry(entry, playlistID, prevIndex, prevExpected); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+	return nil
+}
+
+// RemoveQueueItem drops an upcoming entry from this session's queue. The
+// original YouTube playlist is never modified. The playing entry and entries
+// that already played cannot be removed.
+func (s *Service) RemoveQueueItem(entryID string) error {
+	s.mu.Lock()
+	if !s.queueActive {
+		s.mu.Unlock()
+		return fmt.Errorf("antrean belum aktif")
+	}
+	idx := s.findQueueEntryLocked(entryID)
+	if idx < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("lagu tidak ditemukan di antrean")
+	}
+	if idx < s.upcomingStartLocked() {
+		s.mu.Unlock()
+		return fmt.Errorf("lagu yang sedang atau sudah diputar tidak bisa dihapus dari antrean")
+	}
+	s.queueEntries = append(s.queueEntries[:idx], s.queueEntries[idx+1:]...)
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+	return nil
+}
+
+// ReorderQueue replaces the order of the upcoming entries. entryIDs must be
+// exactly the upcoming entry IDs in their new order; the already played part
+// and the current entry keep their positions.
+func (s *Service) ReorderQueue(entryIDs []string) error {
+	s.mu.Lock()
+	if !s.queueActive {
+		s.mu.Unlock()
+		return fmt.Errorf("antrean belum aktif")
+	}
+	start := s.upcomingStartLocked()
+	upcoming := s.queueEntries[start:]
+	if len(entryIDs) != len(upcoming) {
+		s.mu.Unlock()
+		return fmt.Errorf("daftar antrean tidak cocok, urutan tidak diubah")
+	}
+	byID := make(map[string]QueueEntry, len(upcoming))
+	for _, e := range upcoming {
+		byID[e.ID] = e
+	}
+	reordered := make([]QueueEntry, 0, len(upcoming))
+	for _, id := range entryIDs {
+		e, ok := byID[id]
+		if !ok {
+			s.mu.Unlock()
+			return fmt.Errorf("daftar antrean tidak cocok, urutan tidak diubah")
+		}
+		reordered = append(reordered, e)
+		delete(byID, id)
+	}
+	if len(byID) != 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("daftar antrean tidak cocok, urutan tidak diubah")
+	}
+	s.queueEntries = append(s.queueEntries[:start], reordered...)
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	log.Printf("queue: reordered, %d upcoming", len(reordered))
+	s.emitQueue(snap)
+	return nil
+}
+
+// ResetQueue restores the playlist's original scanned order, undoing removes
+// and reordering from this session.
+func (s *Service) ResetQueue() error {
+	s.mu.Lock()
+	pc, ok := s.playlistContents[s.queuePlaylistID]
+	if !s.queueActive || !ok {
+		s.mu.Unlock()
+		return fmt.Errorf("urutan asli playlist tidak tersedia")
+	}
+	currentID := ""
+	if s.queueIndex >= 0 && s.queueIndex < len(s.queueEntries) {
+		currentID = s.queueEntries[s.queueIndex].VideoID
+	}
+	s.startQueueLocked(pc)
+	if currentID != "" {
+		s.queueIndex = s.findQueueByVideoLocked(currentID, -1)
+	}
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	log.Printf("queue: reset to playlist order")
+	s.emitQueue(snap)
+	return nil
+}
+
+// playAdjacentInQueue navigates to the entry before or after the current one
+// in the edited order. It reports false when the queue cannot drive playback.
+func (s *Service) playAdjacentInQueue(delta int) bool {
+	s.mu.Lock()
+	if !s.queueActive || s.queueIndex < 0 {
+		s.mu.Unlock()
+		return false
+	}
+	target := s.queueIndex + delta
+	if target < 0 || target >= len(s.queueEntries) {
+		s.mu.Unlock()
+		return false
+	}
+	prevIndex, prevExpected := s.queueIndex, s.expectedEntryID
+	entry := s.playQueueEntryLocked(target)
+	playlistID := s.queuePlaylistID
+	s.mu.Unlock()
+
+	if err := s.navigateToEntry(entry, playlistID, prevIndex, prevExpected); err != nil {
+		log.Printf("queue: navigate next/prev failed: %v", err)
+		return false
+	}
+	s.mu.Lock()
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+	return true
+}
+
+// onTrackChanged reconciles the queue after the player moved to a new video:
+// confirm our own navigation, enforce the edited order when a track ends
+// naturally, sync when the user skips inside YouTube, and deactivate when
+// playback leaves the queue entirely.
+func (s *Service) onTrackChanged(prev, st ytm.State) {
+	if st.VideoID == "" || prev.VideoID == st.VideoID {
+		return
+	}
+
+	s.mu.Lock()
+	if !s.queueActive {
+		s.mu.Unlock()
+		return
+	}
+
+	// Our own navigation landed where we asked.
+	if s.expectedEntryID != "" {
+		if idx := s.findQueueEntryLocked(s.expectedEntryID); idx >= 0 && s.queueEntries[idx].VideoID == st.VideoID {
+			s.queueIndex = idx
+			s.expectedEntryID = ""
+			snap := s.queueSnapshotLocked()
+			s.mu.Unlock()
+			s.emitQueue(snap)
+			return
+		}
+		s.expectedEntryID = ""
+	}
+
+	idx := s.findQueueByVideoLocked(st.VideoID, s.queueIndex)
+	if idx < 0 {
+		// Playback left the queue (for example a search in the YT window).
+		s.queueActive = false
+		s.queueIndex = -1
+		s.queuePlaylistID = ""
+		s.queueEntries = nil
+		snap := s.queueSnapshotLocked()
+		s.mu.Unlock()
+		log.Printf("queue: playback left the queue, deactivated")
+		s.emitQueue(snap)
+		return
+	}
+
+	// A track that ended naturally should be followed by our edited next
+	// entry. YouTube auto-plays its own next item, so redirect when needed.
+	ended := prev.DurationSec > 0 && prev.PositionSec >= prev.DurationSec-2.5
+	if ended && s.queueIndex >= 0 && s.queueIndex+1 < len(s.queueEntries) {
+		nextEntry := s.queueEntries[s.queueIndex+1]
+		if nextEntry.VideoID != st.VideoID {
+			target := s.queueIndex + 1
+			s.queueIndex = target
+			s.expectedEntryID = nextEntry.ID
+			playlistID := s.queuePlaylistID
+			s.mu.Unlock()
+			log.Printf("queue: redirect auto-advance to %q, ytm played %q", nextEntry.VideoID, st.VideoID)
+			if s.ytm == nil || s.ytm.PlayVideo(nextEntry.VideoID, playlistID) != nil {
+				s.mu.Lock()
+				s.expectedEntryID = ""
+				if current := s.findQueueByVideoLocked(st.VideoID, -1); current >= 0 {
+					s.queueIndex = current
+				}
+				snap := s.queueSnapshotLocked()
+				s.mu.Unlock()
+				s.emitQueue(snap)
+				return
+			}
+			s.mu.Lock()
+			snap := s.queueSnapshotLocked()
+			s.mu.Unlock()
+			s.emitQueue(snap)
+			return
+		}
+	}
+
+	// YouTube advanced in the same order we expect, or the user skipped
+	// manually: adopt the arrived entry as current.
+	s.queueIndex = idx
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+}
