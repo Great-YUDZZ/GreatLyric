@@ -152,6 +152,27 @@ func TestQueueTrackChangeConfirmsExpectedAndDeactivatesOutside(t *testing.T) {
 	}
 }
 
+func TestMergePlaylistContentsKeepsCompleteFields(t *testing.T) {
+	old := queueContents()
+	next := queueContents()
+	for i := range next.Items {
+		next.Items[i].Artist = ""
+		next.Items[i].DurationSec = 0
+	}
+	merged := mergePlaylistContents(old, next)
+	for i, item := range merged.Items {
+		if item.Artist == "" || item.DurationSec == 0 {
+			t.Fatalf("item %d lost fields after merge: %+v", i, item)
+		}
+	}
+	// Different-length scans are not merged.
+	short := queueContents()
+	short.Items = short.Items[:2]
+	if got := mergePlaylistContents(old, short); len(got.Items) != 2 {
+		t.Fatalf("short scan must pass through, got %d items", len(got.Items))
+	}
+}
+
 func TestQueueAdjacentFailsWithoutWindow(t *testing.T) {
 	s := newQueueService()
 	s.mu.Lock()

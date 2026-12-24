@@ -29,6 +29,31 @@ type QueueSnapshot struct {
 	Entries      []QueueEntry `json:"entries"`
 }
 
+// mergePlaylistContents keeps artist/duration values from an earlier, more
+// complete scan when a later scan of the same playlist arrives with empty
+// fields. Scans repeat while pages settle, and a thinner scan must never
+// downgrade what the UI already shows.
+func mergePlaylistContents(old, next ytm.PlaylistContents) ytm.PlaylistContents {
+	if old.ID == "" || old.ID != next.ID || len(old.Items) != len(next.Items) {
+		return next
+	}
+	items := make([]ytm.PlaylistItem, len(next.Items))
+	copy(items, next.Items)
+	for i := range items {
+		if items[i].VideoID != old.Items[i].VideoID {
+			continue
+		}
+		if items[i].Artist == "" {
+			items[i].Artist = old.Items[i].Artist
+		}
+		if items[i].DurationSec == 0 {
+			items[i].DurationSec = old.Items[i].DurationSec
+		}
+	}
+	next.Items = items
+	return next
+}
+
 // startQueueLocked (re)builds the queue from a scanned playlist. Caller holds mu.
 func (s *Service) startQueueLocked(pc ytm.PlaylistContents) {
 	entries := make([]QueueEntry, 0, len(pc.Items))

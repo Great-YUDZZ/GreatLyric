@@ -88,7 +88,7 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
                   </div>
                 </div>
                 <span className="mono shrink-0 text-xs" style={{ color: "var(--text-muted)" }}>
-                  {formatTime(item.durationSec)}
+                  {item.durationSec > 0 ? formatTime(item.durationSec) : "-:--"}
                 </span>
               </button>
             );

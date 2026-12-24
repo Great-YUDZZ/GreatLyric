@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, GripVertical, ListMusic, RotateCcw, Volume2, X } from "lucide-react";
+import { ListMusic, Menu, RotateCcw, Volume2, X } from "lucide-react";
 import type { QueueEntry, QueueSnapshot } from "../types";
 import { formatTime } from "../lib/format";
 import { videoThumb } from "./PlaylistView";
@@ -14,9 +14,14 @@ interface QueuePanelProps {
   onReset: () => void;
 }
 
+function durLabel(entry: QueueEntry): string {
+  return entry.durationSec > 0 ? formatTime(entry.durationSec) : "-:--";
+}
+
 export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, onReorder, onReset }: QueuePanelProps) {
   const [draggedID, setDraggedID] = useState<string | null>(null);
   const [overID, setOverID] = useState<string | null>(null);
+  const [openMenuID, setOpenMenuID] = useState<string | null>(null);
   const currentRef = useRef<HTMLDivElement | null>(null);
 
   const hasCurrent = queue.currentIndex >= 0 && queue.currentIndex < queue.entries.length;
@@ -31,7 +36,11 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
     }
   }, [open, current?.id]);
 
-  const move = (index: number, delta: number) => {
+  useEffect(() => {
+    if (!open) setOpenMenuID(null);
+  }, [open]);
+
+  const shift = (index: number, delta: number) => {
     const ids = upcoming.map((e) => e.id);
     const target = index + delta;
     if (target < 0 || target >= ids.length) return;
@@ -51,7 +60,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
   return (
     <div
       aria-hidden={!open}
-      className={`glass-strong absolute right-0 top-0 z-20 flex h-full w-[360px] max-w-[85%] flex-col rounded-[24px] p-4 transition-transform duration-300 ${
+      className={`glass-strong absolute right-0 top-0 z-20 flex h-full w-[340px] max-w-[85%] flex-col rounded-[24px] p-4 transition-transform duration-300 ${
         open ? "translate-x-0" : "translate-x-[calc(100%+16px)]"
       }`}
     >
@@ -90,7 +99,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                     </div>
                   </div>
                   <span className="mono shrink-0 text-[11px]" style={{ color: "var(--text-dim)" }}>
-                    {formatTime(current.durationSec)}
+                    {durLabel(current)}
                   </span>
                 </div>
               </>
@@ -100,14 +109,14 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
               <span>Berikutnya</span>
               {upcoming.length > 0 && (
                 <span className="mono normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>
-                  {formatTime(upcomingSec)}
+                  {upcomingSec > 0 ? formatTime(upcomingSec) : "-:--"}
                 </span>
               )}
             </div>
             <p className="mt-1 px-1 text-[11px] leading-relaxed" style={{ color: "var(--text-dim)" }}>
               {hasCurrent
-                ? "Urutan ini yang akan diputar. Geser grip untuk mengubah urutan, X menghapus dari antrean sesi ini."
-                : "Belum ada lagu yang diputar dari antrean. Geser grip untuk mengubah urutan, X menghapus dari antrean sesi ini."}
+                ? "Urutan ini yang akan diputar. Geser baris untuk mengubah urutan, atau buka menu garis tiga untuk naik, turun, dan hapus."
+                : "Belum ada lagu yang diputar dari antrean. Geser baris untuk mengubah urutan, atau buka menu garis tiga untuk naik, turun, dan hapus."}
             </p>
 
             <div className="mt-2 flex flex-col gap-0.5">
@@ -142,21 +151,11 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                       setOverID(null);
                     }}
                     onClick={() => onPlayEntry(entry.id)}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-[14px] px-1.5 py-1.5 transition hover:bg-white/5 ${
+                    className={`relative flex cursor-grab items-center gap-2.5 rounded-[14px] px-2 py-1.5 transition hover:bg-white/5 active:cursor-grabbing ${
                       draggedID === entry.id ? "opacity-40" : ""
                     } ${overID === entry.id && draggedID !== entry.id ? "ring-1 ring-white/40" : ""}`}
+                    title="Geser untuk mengubah urutan, klik untuk memutar sekarang"
                   >
-                    <span className="mono w-5 shrink-0 text-right text-[11px]" style={{ color: "var(--text-dim)" }}>
-                      {i + 1}
-                    </span>
-                    <span
-                      className="grid h-7 w-5 shrink-0 cursor-grab place-items-center active:cursor-grabbing"
-                      style={{ color: "var(--text-dim)" }}
-                      aria-label="Geser untuk mengubah urutan"
-                      title="Geser untuk mengubah urutan"
-                    >
-                      <GripVertical size={14} />
-                    </span>
                     <Thumb entry={entry} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
@@ -167,19 +166,68 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                       </div>
                     </div>
                     <span className="mono shrink-0 text-[11px]" style={{ color: "var(--text-dim)" }}>
-                      {formatTime(entry.durationSec)}
+                      {durLabel(entry)}
                     </span>
-                    <span className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
-                      <ActionButton label="Geser ke atas" disabled={i === 0} onClick={() => move(i, -1)}>
-                        <ChevronUp size={13} />
-                      </ActionButton>
-                      <ActionButton label="Geser ke bawah" disabled={i === upcoming.length - 1} onClick={() => move(i, 1)}>
-                        <ChevronDown size={13} />
-                      </ActionButton>
-                      <ActionButton label="Hapus dari antrean" onClick={() => onRemoveEntry(entry.id)}>
-                        <X size={13} />
-                      </ActionButton>
-                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenMenuID((v) => (v === entry.id ? null : entry.id));
+                      }}
+                      aria-label="Opsi lagu"
+                      aria-haspopup="menu"
+                      aria-expanded={openMenuID === entry.id}
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition hover:bg-white/15"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      <Menu size={16} />
+                    </button>
+
+                    {openMenuID === entry.id && (
+                      <>
+                        <button
+                          aria-hidden
+                          tabIndex={-1}
+                          className="fixed inset-0 z-20 cursor-default"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuID(null);
+                          }}
+                        />
+                        <div
+                          role="menu"
+                          onClick={(e) => e.stopPropagation()}
+                          className={`glass-strong absolute right-2 z-30 w-44 rounded-[14px] p-1 shadow-xl ${
+                            i >= upcoming.length - 2 ? "bottom-10" : "top-10"
+                          }`}
+                        >
+                          <MenuItem
+                            label="Naik"
+                            disabled={i === 0}
+                            onClick={() => {
+                              shift(i, -1);
+                              setOpenMenuID(null);
+                            }}
+                          />
+                          <MenuItem
+                            label="Turun"
+                            disabled={i === upcoming.length - 1}
+                            onClick={() => {
+                              shift(i, 1);
+                              setOpenMenuID(null);
+                            }}
+                          />
+                          <div className="mx-2 my-1 border-t" style={{ borderColor: "var(--border)" }} />
+                          <MenuItem
+                            label="Hapus dari antrean"
+                            danger
+                            onClick={() => {
+                              onRemoveEntry(entry.id);
+                              setOpenMenuID(null);
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
                 ))
               )}
@@ -215,27 +263,26 @@ function Thumb({ entry }: { entry: QueueEntry }) {
   );
 }
 
-function ActionButton({
-  children,
+function MenuItem({
   label,
   onClick,
   disabled,
+  danger,
 }: {
-  children: React.ReactNode;
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  danger?: boolean;
 }) {
   return (
     <button
+      role="menuitem"
       onClick={onClick}
       disabled={disabled}
-      aria-label={label}
-      title={label}
-      className="grid h-6 w-6 place-items-center rounded-full transition hover:bg-white/15 disabled:opacity-30"
-      style={{ color: "var(--text-muted)" }}
+      className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-medium transition hover:bg-white/10 disabled:opacity-35"
+      style={danger ? { color: "#f87171" } : undefined}
     >
-      {children}
+      {label}
     </button>
   );
 }

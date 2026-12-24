@@ -407,6 +407,9 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 	if s.playlistContents == nil {
 		s.playlistContents = map[string]ytm.PlaylistContents{}
 	}
+	if old, ok := s.playlistContents[pc.ID]; ok {
+		pc = mergePlaylistContents(old, pc)
+	}
 	s.playlistContents[pc.ID] = pc
 	seeded := false
 	if s.queueActive && s.queuePlaylistID == pc.ID && len(s.queueEntries) == 0 {
