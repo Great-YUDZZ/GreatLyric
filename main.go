@@ -121,6 +121,8 @@ func main() {
 		Playlists: playlists,
 		Google:    googleMgr,
 		Theme:     theme.NewEngine(),
+
+		PlaylistCachePath: filepath.Join(appDataDir(), "playlist-contents-cache.json"),
 	})
 	ytmCtl.SetOnState(svc.OnPlayerState)
 	ytmCtl.SetOnPlaylist(svc.OnPlaylistContents)

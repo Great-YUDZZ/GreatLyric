@@ -1,6 +1,7 @@
 package player
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
@@ -170,6 +171,30 @@ func TestMergePlaylistContentsKeepsCompleteFields(t *testing.T) {
 	short.Items = short.Items[:2]
 	if got := mergePlaylistContents(old, short); len(got.Items) != 2 {
 		t.Fatalf("short scan must pass through, got %d items", len(got.Items))
+	}
+}
+
+func TestPlaylistCacheRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "playlist-contents-cache.json")
+	s := New(Deps{PlaylistCachePath: path})
+	s.OnPlaylistContents(queueContents())
+
+	reloaded := New(Deps{PlaylistCachePath: path})
+	pc := reloaded.GetPlaylistContents("PLtest123")
+	if pc == nil || len(pc.Items) != 4 || pc.Items[0].Title != "A" {
+		t.Fatalf("cache did not round-trip: %+v", pc)
+	}
+	if !contentsComplete(*pc) {
+		t.Fatal("cached contents with durations must be complete")
+	}
+
+	// Durations missing everywhere counts as incomplete.
+	thin := queueContents()
+	for i := range thin.Items {
+		thin.Items[i].DurationSec = 0
+	}
+	if contentsComplete(thin) {
+		t.Fatal("durationless contents must be incomplete")
 	}
 }
 

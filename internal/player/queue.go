@@ -1,8 +1,12 @@
 package player
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
 )
@@ -27,6 +31,87 @@ type QueueSnapshot struct {
 	CurrentIndex int          `json:"currentIndex"`
 	Edited       bool         `json:"edited"`
 	Entries      []QueueEntry `json:"entries"`
+}
+
+// playlistCacheTTL bounds how long a cached playlist scan is trusted for
+// direct playback before opening the playlist again to rescan it.
+const playlistCacheTTL = 7 * 24 * time.Hour
+
+type cachedPlaylist struct {
+	Contents ytm.PlaylistContents `json:"contents"`
+	CachedAt time.Time            `json:"cachedAt"`
+}
+
+// contentsComplete reports whether a scan carries durations for at least half
+// its items. Incomplete scans (titles only) are shown in the UI right away
+// but do not count as a usable cache entry for direct playback.
+func contentsComplete(pc ytm.PlaylistContents) bool {
+	if len(pc.Items) == 0 {
+		return false
+	}
+	withDuration := 0
+	for _, item := range pc.Items {
+		if item.DurationSec > 0 {
+			withDuration++
+		}
+	}
+	return withDuration*2 >= len(pc.Items)
+}
+
+// loadPlaylistCacheLocked seeds playlistContents from the disk cache so
+// playlists open instantly after a restart. Caller holds mu (or is.New).
+func (s *Service) loadPlaylistCacheLocked() {
+	if s.playlistCachePath == "" {
+		return
+	}
+	data, err := os.ReadFile(s.playlistCachePath)
+	if err != nil {
+		return
+	}
+	var saved map[string]cachedPlaylist
+	if json.Unmarshal(data, &saved) != nil {
+		log.Printf("queue: playlist cache corrupt, starting empty")
+		return
+	}
+	if s.playlistContents == nil {
+		s.playlistContents = map[string]ytm.PlaylistContents{}
+	}
+	if s.cacheTimes == nil {
+		s.cacheTimes = map[string]time.Time{}
+	}
+	for id, cp := range saved {
+		s.playlistContents[id] = cp.Contents
+		s.cacheTimes[id] = cp.CachedAt
+	}
+	log.Printf("queue: loaded %d cached playlists from disk", len(saved))
+}
+
+// savePlaylistCacheLocked persists all cached playlist contents. Caller holds mu.
+func (s *Service) savePlaylistCacheLocked() {
+	if s.playlistCachePath == "" {
+		return
+	}
+	saved := make(map[string]cachedPlaylist, len(s.playlistContents))
+	for id, pc := range s.playlistContents {
+		saved[id] = cachedPlaylist{Contents: pc, CachedAt: s.cacheTimes[id]}
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		log.Printf("queue: playlist cache marshal: %v", err)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.playlistCachePath), 0o755); err != nil {
+		log.Printf("queue: playlist cache dir: %v", err)
+		return
+	}
+	tmp := s.playlistCachePath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		log.Printf("queue: playlist cache write: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, s.playlistCachePath); err != nil {
+		log.Printf("queue: playlist cache rename: %v", err)
+	}
 }
 
 // mergePlaylistContents keeps artist/duration values from an earlier, more
@@ -301,6 +386,22 @@ func (s *Service) ResetQueue() error {
 	log.Printf("queue: reset to playlist order")
 	s.emitQueue(snap)
 	return nil
+}
+
+// RefreshPlaylist forces a rescan of a playlist from YouTube Music,
+// bypassing the disk cache. When the scan completes, playback starts from the
+// playlist (the same flow as opening an uncached playlist).
+func (s *Service) RefreshPlaylist(id string) error {
+	s.mu.Lock()
+	s.queuePlaylistID = id
+	s.queueActive = true
+	s.queueEntries = nil
+	s.queueIndex = -1
+	s.expectedEntryID = ""
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	s.emitQueue(snap)
+	return s.ytm.PlayPlaylist(id)
 }
 
 // playAdjacentInQueue navigates to the entry before or after the current one

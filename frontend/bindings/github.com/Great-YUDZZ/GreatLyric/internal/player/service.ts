@@ -170,7 +170,9 @@ export function PlayPause(): $CancellablePromise<void> {
 /**
  * PlayPlaylist starts a playlist in the hidden YouTube Music window and
  * (re)builds the session queue from its scanned contents. Pressing play on a
- * playlist therefore restores the original order.
+ * playlist therefore restores the original order. A complete, fresh-enough
+ * cache (in memory or on disk) plays immediately from its first track;
+ * anything else goes through the scan flow first.
  */
 export function PlayPlaylist(id: string): $CancellablePromise<void> {
     return $Call.ByID(1070443618, id);
@@ -212,6 +214,15 @@ export function PublishInitialTheme(): $CancellablePromise<void> {
  */
 export function Quit(): $CancellablePromise<void> {
     return $Call.ByID(3254921737);
+}
+
+/**
+ * RefreshPlaylist forces a rescan of a playlist from YouTube Music,
+ * bypassing the disk cache. When the scan completes, playback starts from the
+ * playlist (the same flow as opening an uncached playlist).
+ */
+export function RefreshPlaylist(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3585742711, id);
 }
 
 /**

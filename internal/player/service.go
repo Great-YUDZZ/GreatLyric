@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,9 @@ type Service struct {
 	queueIndex      int
 	queueSeq        int
 	expectedEntryID string
+
+	playlistCachePath string
+	cacheTimes        map[string]time.Time
 }
 
 // Deps groups the service dependencies to keep the constructor readable.
@@ -78,6 +82,10 @@ type Deps struct {
 	Playlists *store.Playlists
 	Google    *google.Manager
 	Theme     *theme.Engine
+
+	// PlaylistCachePath persists scanned playlist contents across restarts.
+	// Empty disables the disk cache.
+	PlaylistCachePath string
 }
 
 func New(d Deps) *Service {
@@ -94,7 +102,11 @@ func New(d Deps) *Service {
 		theme:    d.Theme,
 		google:   d.Google,
 		view:     "home",
+
+		playlistCachePath: d.PlaylistCachePath,
+		cacheTimes:        map[string]time.Time{},
 	}
+	s.loadPlaylistCacheLocked()
 	s.rebuildFetcher()
 	return s
 }
@@ -373,27 +385,44 @@ func (s *Service) DeletePlaylist(id string) error {
 
 // PlayPlaylist starts a playlist in the hidden YouTube Music window and
 // (re)builds the session queue from its scanned contents. Pressing play on a
-// playlist therefore restores the original order.
+// playlist therefore restores the original order. A complete, fresh-enough
+// cache (in memory or on disk) plays immediately from its first track;
+// anything else goes through the scan flow first.
 func (s *Service) PlayPlaylist(id string) error {
 	s.mu.Lock()
 	pc, scanned := s.playlistContents[id]
-	if scanned {
-		s.startQueueLocked(pc)
-	} else {
+	fresh := scanned && contentsComplete(pc)
+	if fresh {
+		if at, ok := s.cacheTimes[id]; ok && time.Since(at) > playlistCacheTTL {
+			fresh = false
+		}
+	}
+	if !fresh {
 		s.queuePlaylistID = id
 		s.queueActive = true
 		s.queueEntries = nil
 		s.queueIndex = -1
 		s.expectedEntryID = ""
+		snap := s.queueSnapshotLocked()
+		s.mu.Unlock()
+		s.emitQueue(snap)
+		return s.ytm.PlayPlaylist(id)
+	}
+
+	s.startQueueLocked(pc)
+	var first *QueueEntry
+	if len(s.queueEntries) > 0 && s.queueEntries[0].VideoID != "" {
+		e := s.queueEntries[0]
+		first = &e
 	}
 	snap := s.queueSnapshotLocked()
 	s.mu.Unlock()
 	s.emitQueue(snap)
 
-	if scanned {
-		return s.ytm.PlayPlaylistDirect(id)
+	if first != nil {
+		return s.PlayQueueItem(first.ID)
 	}
-	return s.ytm.PlayPlaylist(id)
+	return s.ytm.PlayPlaylistDirect(id)
 }
 
 // OnPlaylistContents stores a scanned playlist and notifies the UI. Scans
@@ -407,10 +436,18 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 	if s.playlistContents == nil {
 		s.playlistContents = map[string]ytm.PlaylistContents{}
 	}
-	if old, ok := s.playlistContents[pc.ID]; ok {
+	old, hadOld := s.playlistContents[pc.ID]
+	if hadOld {
 		pc = mergePlaylistContents(old, pc)
 	}
 	s.playlistContents[pc.ID] = pc
+	if !hadOld || !reflect.DeepEqual(old, pc) {
+		if s.cacheTimes == nil {
+			s.cacheTimes = map[string]time.Time{}
+		}
+		s.cacheTimes[pc.ID] = time.Now()
+		s.savePlaylistCacheLocked()
+	}
 	seeded := false
 	if s.queueActive && s.queuePlaylistID == pc.ID && len(s.queueEntries) == 0 {
 		s.startQueueLocked(pc)

@@ -218,6 +218,10 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		}
 		return
 	}
+	if st.Kind == "diag" {
+		log.Printf("ytm: diag %s", st.Album)
+		return
+	}
 	if st.Kind == "playlist" {
 		// Only leave the playlist page once most items carry a duration.
 		// Early scans can arrive before YouTube hydrates the duration and
@@ -381,6 +385,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 			return
 		}
 		c.pendingPlaylist = ""
+		c.pendingAutoplay = true
 		c.mu.Unlock()
 		c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
 	}(id)
@@ -469,21 +474,41 @@ func controlJS(action string) string {
 }
 
 // autoplayJS makes sure a track starts after we navigate to it. YouTube Music
-// keeps the previous pause state, so a programmatic navigation can land on a
-// paused player.
+// keeps the previous pause state across navigations, and a single early click
+// gets undone when the new track finishes loading, so retry play() until the
+// track is verifiably playing for a few consecutive checks. play() (unlike
+// the toggle button) can never pause a track that already started.
 const autoplayJS = `(function () {
   var tries = 0;
+  var stable = 0;
   var timer = setInterval(function () {
     tries++;
     var v = document.querySelector('video');
-    if (v && !v.paused) { clearInterval(timer); return; }
-    if (v && v.duration > 0) {
-      var b = document.querySelector('#play-pause-button');
-      if (b) { (b.querySelector('button') || b).click(); }
-      clearInterval(timer);
+    if (!v) {
+      if (tries > 40) { clearInterval(timer); }
       return;
     }
-    if (tries > 20) { clearInterval(timer); }
+    if (!v.paused) {
+      stable++;
+      if (stable >= 3) { clearInterval(timer); }
+      return;
+    }
+    stable = 0;
+    if (v.duration > 0 && v.readyState >= 2) {
+      try {
+        var p = v.play();
+        if (p && p.catch) {
+          p.catch(function () {
+            var b = document.querySelector('#play-pause-button');
+            if (b && v.paused) { (b.querySelector('button') || b).click(); }
+          });
+        }
+      } catch (e) {
+        var b2 = document.querySelector('#play-pause-button');
+        if (b2 && v.paused) { (b2.querySelector('button') || b2).click(); }
+      }
+    }
+    if (tries > 40) { clearInterval(timer); }
   }, 500);
 })();`
 
@@ -579,28 +604,73 @@ const probeJS = `(function () {
     return sec;
   };
   var scanTries = 0;
+  var collectTexts = function (node, out, depth) {
+    if (!node || depth > 30) { return; }
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length; i++) { collectTexts(node[i], out, depth + 1); }
+      return;
+    }
+    if (typeof node !== 'object') { return; }
+    if (typeof node.text === 'string') { out.push(node.text); }
+    for (var k in node) {
+      if (k !== 'text') { collectTexts(node[k], out, depth + 1); }
+    }
+  };
+  var colText = function (col) {
+    try {
+      var rend = col.musicResponsiveListItemFlexColumnRenderer;
+      if (rend && rend.text) {
+        if (typeof rend.text.simpleText === 'string' && rend.text.simpleText) { return rend.text.simpleText.trim(); }
+        if (rend.text.runs && rend.text.runs.length) {
+          var joined = '';
+          for (var i = 0; i < rend.text.runs.length; i++) { joined += rend.text.runs[i].text || ''; }
+          return joined.trim();
+        }
+      }
+    } catch (e) {}
+    var texts = [];
+    collectTexts(col, texts, 0);
+    return texts.join('').trim();
+  };
+  var colDuration = function (col) {
+    try {
+      var t = col.musicResponsiveListItemFixedColumnRenderer.text;
+      if (t) {
+        if (typeof t.simpleText === 'string' && t.simpleText) { return parseDuration(t.simpleText); }
+        if (t.runs && t.runs.length) {
+          var s = '';
+          for (var i = 0; i < t.runs.length; i++) { s += t.runs[i].text || ''; }
+          if (s) { return parseDuration(s); }
+        }
+      }
+    } catch (e) {}
+    try {
+      var m = JSON.stringify(col).match(/\d{1,2}:\d{2}(:\d{2})?/g);
+      if (m && m.length) { return parseDuration(m[m.length - 1]); }
+    } catch (e) {}
+    return 0;
+  };
   // The playlist page embeds ytInitialData with title runs, byline runs and
   // fixed-column duration text. That structured data is complete before the
-  // columns finish hydrating in the DOM, so prefer it on /playlist pages.
+  // columns finish hydrating in the DOM, so prefer it on /playlist pages and
+  // fill any gaps from the DOM scan below.
   var initialItems = function () {
     try {
-      var raw = '';
-      var scripts = document.querySelectorAll('script');
-      for (var s = 0; s < scripts.length; s++) {
-        var t = scripts[s].textContent || '';
-        if (t.indexOf('var ytInitialData =') === 0) { raw = t; break; }
+      var data = null;
+      try {
+        if (typeof window !== 'undefined' && window.ytInitialData) { data = window.ytInitialData; }
+      } catch (e) {}
+      if (!data) {
+        var raw = '';
+        var scripts = document.querySelectorAll('script');
+        for (var s = 0; s < scripts.length; s++) {
+          var t = scripts[s].textContent || '';
+          if (t.indexOf('var ytInitialData =') === 0) { raw = t; break; }
+        }
+        if (!raw) { return []; }
+        data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
       }
-      if (!raw) { return []; }
-      var data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
       var found = [];
-      var runText = function (col) {
-        try {
-          var runs = col.musicResponsiveListItemFlexColumnRenderer.text.runs || [];
-          var out = '';
-          for (var i = 0; i < runs.length; i++) { out += runs[i].text || ''; }
-          return out.trim();
-        } catch (e) { return ''; }
-      };
       var walk = function (node, depth) {
         if (!node || depth > 40) { return; }
         if (Array.isArray(node)) {
@@ -614,14 +684,12 @@ const probeJS = `(function () {
           var vid = '';
           try { vid = r.playlistItemData.videoId || ''; } catch (e) {}
           if (!vid) { try { vid = r.navigationEndpoint.watchEndpoint.videoId || ''; } catch (e) {} }
-          var artist = flex.length > 1 ? runText(flex[1]) : '';
-          var dur = 0;
-          try { dur = parseDuration(r.fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text.simpleText); } catch (e) {}
+          var artist = flex.length > 1 ? colText(flex[1]) : '';
           found.push({
             videoId: vid,
-            title: flex.length ? runText(flex[0]) : '',
+            title: flex.length ? colText(flex[0]) : '',
             artist: artist.replace(/^\s*•\s*|\s*•\s*$/g, ''),
-            durationSec: dur
+            durationSec: (r.fixedColumns && r.fixedColumns.length) ? colDuration(r.fixedColumns[0]) : 0
           });
           return;
         }
@@ -630,6 +698,59 @@ const probeJS = `(function () {
       walk(data, 0);
       return found;
     } catch (e) { return []; }
+  };
+  var domScan = function (listID) {
+    var els = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
+    if (!els.length) { els = document.querySelectorAll('ytmusic-responsive-list-item-renderer'); }
+    var items = [];
+    if (!els.length) { return { items: items, listId: listID }; }
+    for (var i = 0; i < els.length && i < 500; i++) {
+      var el = els[i];
+      var a = el.querySelector('a#thumbnail[href*="watch"], a[href*="watch"]');
+      var vid = '';
+      if (a) {
+        try {
+          var u = new URL(a.href, location.href);
+          vid = u.searchParams.get('v') || '';
+          if (!listID) { listID = u.searchParams.get('list') || ''; }
+        } catch (e) {}
+      }
+      var titleEl = el.querySelector('#song-title, yt-formatted-string.title, .title, .title-column yt-formatted-string');
+      // Artist names are channel links in the byline column; the old
+      // #byline-only selector came up empty on the current layout.
+      var artist = '';
+      var artistLinks = el.querySelectorAll('a[href*="/channel/"]');
+      var seen = {};
+      for (var j = 0; j < artistLinks.length; j++) {
+        var name = (artistLinks[j].textContent || '').trim();
+        if (name && !seen[name]) { seen[name] = true; artist = artist ? artist + ' • ' + name : name; }
+      }
+      if (!artist) {
+        var bylineEl = el.querySelector('#byline, yt-formatted-string.byline, .byline, .byline-column yt-formatted-string');
+        artist = bylineEl ? bylineEl.textContent.trim() : '';
+      }
+      // Duration is a leaf text like 3:39; class names for the column have
+      // changed before, so match the text shape instead.
+      var durText = '';
+      var leaves = el.querySelectorAll('yt-formatted-string, span');
+      for (var m = 0; m < leaves.length; m++) {
+        if (leaves[m].children.length === 0) {
+          var tx = (leaves[m].textContent || '').trim();
+          if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(tx)) { durText = tx; }
+        }
+      }
+      if (!durText) {
+        var foundTimes = (el.textContent || '').match(/\d{1,2}:\d{2}(:\d{2})?/g);
+        durText = foundTimes ? foundTimes[foundTimes.length - 1] : '';
+      }
+      items.push({
+        videoId: vid,
+        title: titleEl ? titleEl.textContent.trim() : '',
+        artist: artist,
+        durationSec: parseDuration(durText)
+      });
+    }
+    return { items: items, listId: listID };
   };
   var scanPlaylist = function () {
     scanTries++;
@@ -640,61 +761,34 @@ const probeJS = `(function () {
       listID = here.searchParams.get('list') || '';
       onPlaylistPage = here.pathname.indexOf('/playlist') >= 0;
     } catch (e) {}
+    var dom = domScan(listID);
+    listID = dom.listId || listID;
     var items = onPlaylistPage ? initialItems() : [];
+    var initCount = items.length;
+    if (items.length && dom.items.length) {
+      var byVid = {};
+      for (var a = 0; a < dom.items.length; a++) {
+        if (dom.items[a].videoId && !byVid[dom.items[a].videoId]) { byVid[dom.items[a].videoId] = dom.items[a]; }
+      }
+      for (var b = 0; b < items.length; b++) {
+        var d = byVid[items[b].videoId];
+        if (d) {
+          if (!items[b].artist) { items[b].artist = d.artist; }
+          if (!items[b].durationSec) { items[b].durationSec = d.durationSec; }
+          if (!items[b].title) { items[b].title = d.title; }
+        }
+      }
+    } else if (!items.length) {
+      items = dom.items;
+    }
     if (!items.length) {
-      var els = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
-      if (!els.length) { els = document.querySelectorAll('ytmusic-responsive-list-item-renderer'); }
-      if (!els.length) {
-        if (scanTries === 4) { post({ kind: 'playlist', playlistId: listID, items: [] }); }
-        return;
-      }
-      items = [];
-      for (var i = 0; i < els.length && i < 500; i++) {
-        var el = els[i];
-        var a = el.querySelector('a#thumbnail[href*="watch"], a[href*="watch"]');
-        var vid = '';
-        if (a) {
-          try {
-            var u = new URL(a.href, location.href);
-            vid = u.searchParams.get('v') || '';
-            if (!listID) { listID = u.searchParams.get('list') || ''; }
-          } catch (e) {}
-        }
-        var titleEl = el.querySelector('#song-title, yt-formatted-string.title, .title, .title-column yt-formatted-string');
-        // Artist names are channel links in the byline column; the old
-        // #byline-only selector came up empty on the current layout.
-        var artist = '';
-        var artistLinks = el.querySelectorAll('a[href*="/channel/"]');
-        var seen = {};
-        for (var j = 0; j < artistLinks.length; j++) {
-          var name = (artistLinks[j].textContent || '').trim();
-          if (name && !seen[name]) { seen[name] = true; artist = artist ? artist + ' • ' + name : name; }
-        }
-        if (!artist) {
-          var bylineEl = el.querySelector('#byline, yt-formatted-string.byline, .byline, .byline-column yt-formatted-string');
-          artist = bylineEl ? bylineEl.textContent.trim() : '';
-        }
-        // Duration is a leaf text like 3:39; class names for the column have
-        // changed before, so match the text shape instead.
-        var durText = '';
-        var leaves = el.querySelectorAll('yt-formatted-string, span');
-        for (var m = 0; m < leaves.length; m++) {
-          if (leaves[m].children.length === 0) {
-            var tx = (leaves[m].textContent || '').trim();
-            if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(tx)) { durText = tx; }
-          }
-        }
-        if (!durText) {
-          var foundTimes = (el.textContent || '').match(/\d{1,2}:\d{2}(:\d{2})?/g);
-          durText = foundTimes ? foundTimes[foundTimes.length - 1] : '';
-        }
-        items.push({
-          videoId: vid,
-          title: titleEl ? titleEl.textContent.trim() : '',
-          artist: artist,
-          durationSec: parseDuration(durText)
-        });
-      }
+      if (scanTries === 4) { post({ kind: 'playlist', playlistId: listID, items: [] }); }
+      return;
+    }
+    if (scanTries === 1) {
+      var f = items[0];
+      var d0 = dom.items.length ? dom.items[0] : { artist: '', durationSec: 0 };
+      post({ kind: 'diag', album: 'init=' + initCount + ' dom=' + dom.items.length + ' title=' + (f ? f.title : '') + ' artist=' + (f ? f.artist : '') + ' dur=' + (f ? f.durationSec : 0) + ' domArtist=' + (d0.artist || '') + ' domDur=' + (d0.durationSec || 0) });
     }
     post({ kind: 'playlist', playlistId: listID, items: items });
   };

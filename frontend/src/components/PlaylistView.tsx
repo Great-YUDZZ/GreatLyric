@@ -1,4 +1,4 @@
-import { ListMusic, Play } from "lucide-react";
+import { ListMusic, Play, RotateCcw } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { Playlist, PlaylistContents, PlayerState } from "../types";
 import { formatTime } from "../lib/format";
@@ -44,6 +44,17 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
             >
               Buka di YT Music
             </button>
+            {playlist && (
+              <button
+                onClick={() => void PlayerService.RefreshPlaylist(playlist.id).catch(console.error)}
+                title="Muat ulang daftar lagu dari YouTube Music (lewati cache)"
+                className="flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition hover:bg-white/10"
+                style={{ border: "1px solid var(--border-strong)" }}
+              >
+                <RotateCcw size={14} />
+                Muat ulang isi
+              </button>
+            )}
           </div>
         </div>
       </div>
