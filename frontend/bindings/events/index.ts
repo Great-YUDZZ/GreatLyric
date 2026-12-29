@@ -29,7 +29,17 @@ export const PlaylistContents = "playlist:contents";
 export const PlaylistsChanged = "playlists:changed";
 
 /**
+ * Name of the custom event "theme:active".
+ */
+export const ThemeActive = "theme:active";
+
+/**
  * Name of the custom event "theme:changed".
  */
 export const ThemeChanged = "theme:changed";
+
+/**
+ * Name of the custom event "theme:list".
+ */
+export const ThemeList = "theme:list";
 

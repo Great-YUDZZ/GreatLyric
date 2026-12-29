@@ -58,4 +58,16 @@ export interface Snapshot {
     "offsetMs": number;
     "playlists": store$0.Playlist[] | null;
     "queue": QueueSnapshot;
+    "themeDoc": ThemeState;
+    "language": string;
+}
+
+/**
+ * ThemeState is the active custom theme sent to the UI. Active is false for
+ * the dynamic builtin, which lets the wallpaper/cover palette drive colors.
+ */
+export interface ThemeState {
+    "id": string;
+    "active": boolean;
+    "vars": { [_ in string]?: string } | null;
 }

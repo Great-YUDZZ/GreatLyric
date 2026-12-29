@@ -10,6 +10,40 @@ export type LyricLine = Line;
 export type ThemePalette = Palette;
 export type { Playlist, PlaylistContents };
 
+/** A .gltheme theme document (M6). */
+export interface ThemeDocument {
+  format: number;
+  id: string;
+  name: string;
+  author?: string;
+  version?: string;
+  license?: string;
+  vars: Record<string, string>;
+  builtin?: boolean;
+  readOnly?: boolean;
+  updatedAt?: string;
+}
+
+/** Lightweight theme listing entry. */
+export interface ThemeSummary {
+  id: string;
+  name: string;
+  author?: string;
+  version?: string;
+  license?: string;
+  builtin?: boolean;
+  readOnly?: boolean;
+  updatedAt?: string;
+}
+
+/** Active custom theme state from the backend. Active=false means the
+ *  dynamic wallpaper/cover palette drives colors. */
+export interface ThemeState {
+  id: string;
+  active: boolean;
+  vars: Record<string, string>;
+}
+
 /** One entry of the editable session queue (backend-owned playback order). */
 export interface QueueEntry {
   id: string;

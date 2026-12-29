@@ -29,6 +29,8 @@ func main() {
 	application.RegisterEvent[theme.Palette]("theme:changed")
 	application.RegisterEvent[[]store.Playlist]("playlists:changed")
 	application.RegisterEvent[ytm.PlaylistContents]("playlist:contents")
+	application.RegisterEvent[player.ThemeState]("theme:active")
+	application.RegisterEvent[[]theme.Summary]("theme:list")
 
 	ytmCtl := ytm.New()
 	var ui *application.WebviewWindow
@@ -123,6 +125,7 @@ func main() {
 		Theme:     theme.NewEngine(),
 
 		PlaylistCachePath: filepath.Join(appDataDir(), "playlist-contents-cache.json"),
+		Themes:            theme.NewStore(filepath.Join(appDataDir(), "themes")),
 	})
 	ytmCtl.SetOnState(svc.OnPlayerState)
 	ytmCtl.SetOnPlaylist(svc.OnPlaylistContents)

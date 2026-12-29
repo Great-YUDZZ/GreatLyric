@@ -10,5 +10,6 @@ export type {
     GoogleStatus,
     QueueEntry,
     QueueSnapshot,
-    Snapshot
+    Snapshot,
+    ThemeState
 } from "./models.js";

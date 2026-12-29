@@ -27,6 +27,8 @@ type Snapshot struct {
 	OffsetMS  int64            `json:"offsetMs"`
 	Playlists []store.Playlist `json:"playlists"`
 	Queue     QueueSnapshot    `json:"queue"`
+	ThemeDoc  ThemeState       `json:"themeDoc"`
+	Language  string           `json:"language"`
 }
 
 // Service is bound to the frontend and also receives YouTube Music callbacks.
@@ -67,6 +69,10 @@ type Service struct {
 
 	playlistCachePath string
 	cacheTimes        map[string]time.Time
+
+	themes        *theme.Store
+	activeThemeID string
+	language      string
 }
 
 // Deps groups the service dependencies to keep the constructor readable.
@@ -86,6 +92,9 @@ type Deps struct {
 	// PlaylistCachePath persists scanned playlist contents across restarts.
 	// Empty disables the disk cache.
 	PlaylistCachePath string
+
+	// Themes is the user theme store. Nil uses a temp-dir store.
+	Themes *theme.Store
 }
 
 func New(d Deps) *Service {
@@ -105,7 +114,12 @@ func New(d Deps) *Service {
 
 		playlistCachePath: d.PlaylistCachePath,
 		cacheTimes:        map[string]time.Time{},
+		themes:            d.Themes,
 	}
+	if s.themes == nil {
+		s.themes = theme.NewStore("")
+	}
+	s.activeThemeID, s.language = s.themes.LoadState()
 	s.loadPlaylistCacheLocked()
 	s.rebuildFetcher()
 	return s
@@ -297,7 +311,7 @@ func (s *Service) Snapshot() Snapshot {
 	if s.store != nil {
 		playlists = s.store.List()
 	}
-	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked()}
+	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked(), ThemeDoc: s.activeThemeState(), Language: s.GetLanguage()}
 }
 
 // PlayPause toggles playback.

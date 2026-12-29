@@ -11,11 +11,13 @@ import { TitleBar } from "./components/TitleBar";
 import { usePlayer } from "./hooks/usePlayer";
 import { usePlaylistContents } from "./hooks/usePlaylistContents";
 import { useQueue } from "./hooks/useQueue";
+import { useCustomTheme } from "./hooks/useCustomTheme";
 import { useTheme } from "./hooks/useTheme";
 import type { Playlist } from "./types";
 
 export default function App() {
   const { palette } = useTheme();
+  const themeState = useCustomTheme();
   const { player, lyrics, positionSec, getPosition, offsetMs, changeOffset, seek } = usePlayer();
   const [view, setView] = useState<View>("home");
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
@@ -151,7 +153,7 @@ export default function App() {
             ) : view === "account" ? (
               <AccountView onOpenPlaylist={openPlaylistByID} />
             ) : view === "settings" ? (
-              <SettingsView player={player} />
+              <SettingsView player={player} themeState={themeState} />
             ) : (
               <LyricsView
                 immersive={immersive}

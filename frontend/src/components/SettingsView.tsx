@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ExternalLink, FileText, Trash2, Upload } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
-import type { PlayerState } from "../types";
+import type { PlayerState, ThemeState } from "../types";
+import { ThemeEditor } from "./ThemeEditor";
 
 interface ProviderSetting {
   id: string;
@@ -18,7 +19,7 @@ const PROVIDER_META: Record<string, { label: string; desc: string }> = {
   youtube: { label: "YouTube Captions", desc: "Caption dari pemutar YouTube Music." },
 };
 
-export function SettingsView({ player }: { player: PlayerState | null }) {
+export function SettingsView({ player, themeState }: { player: PlayerState | null; themeState: ThemeState }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [hasLocal, setHasLocal] = useState(false);
   const [content, setContent] = useState("");
@@ -166,6 +167,8 @@ export function SettingsView({ player }: { player: PlayerState | null }) {
           </button>
         </div>
       </section>
+
+      <ThemeEditor active={themeState} />
 
       <section className="mt-8">
         <h2 className="font-display text-sm font-bold">LRC lokal untuk lagu ini</h2>

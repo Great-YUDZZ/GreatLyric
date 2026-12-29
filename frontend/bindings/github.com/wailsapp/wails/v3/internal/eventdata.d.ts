@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as lyrics$0 from "../../../../Great-YUDZZ/GreatLyric/internal/lyrics/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as player$0 from "../../../../Great-YUDZZ/GreatLyric/internal/player/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as store$0 from "../../../../Great-YUDZZ/GreatLyric/internal/store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,7 +28,9 @@ declare module "@wailsio/runtime" {
             "player:state": ytm$0.State;
             "playlist:contents": ytm$0.PlaylistContents;
             "playlists:changed": store$0.Playlist[] | null;
+            "theme:active": player$0.ThemeState;
             "theme:changed": theme$0.Palette;
+            "theme:list": theme$0.Summary[] | null;
         }
     }
 }

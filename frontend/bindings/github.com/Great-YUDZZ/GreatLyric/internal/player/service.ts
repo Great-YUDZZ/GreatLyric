@@ -18,11 +18,29 @@ import * as google$0 from "../google/models.js";
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as theme$0 from "../theme/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as ytm$0 from "../ytm/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * ActivateTheme selects the active custom theme (or "dynamic" for none) and
+ * persists the choice.
+ */
+export function ActivateTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(820899180, id);
+}
+
+/**
+ * ActiveTheme returns the current custom theme state.
+ */
+export function ActiveTheme(): $CancellablePromise<$models.ThemeState> {
+    return $Call.ByID(1659488049);
+}
 
 /**
  * AddPlaylist saves a playlist from a YouTube Music link or a raw list ID.
@@ -50,6 +68,35 @@ export function DeleteLocalLRC(title: string, artist: string, durationSec: numbe
  */
 export function DeletePlaylist(id: string): $CancellablePromise<void> {
     return $Call.ByID(1560097379, id);
+}
+
+/**
+ * DeleteTheme removes a user theme. Deleting the active theme falls back to
+ * the dynamic builtin.
+ */
+export function DeleteTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(166929722, id);
+}
+
+/**
+ * ExportTheme returns the .gltheme JSON for a theme.
+ */
+export function ExportTheme(id: string): $CancellablePromise<string> {
+    return $Call.ByID(364905061, id);
+}
+
+/**
+ * ExportThemeToFile writes a theme to a user-chosen destination path.
+ */
+export function ExportThemeToFile(id: string, dest: string): $CancellablePromise<void> {
+    return $Call.ByID(1323319122, id, dest);
+}
+
+/**
+ * GetLanguage returns the persisted UI language ("id" or "en").
+ */
+export function GetLanguage(): $CancellablePromise<string> {
+    return $Call.ByID(1536823532);
 }
 
 /**
@@ -81,6 +128,13 @@ export function GetSettings(): $CancellablePromise<store$0.Settings> {
 }
 
 /**
+ * GetTheme returns one theme document by ID.
+ */
+export function GetTheme(id: string): $CancellablePromise<theme$0.Document> {
+    return $Call.ByID(2193125847, id);
+}
+
+/**
  * GoogleStatus returns the connection state for the account integration.
  */
 export function GoogleStatus(): $CancellablePromise<$models.GoogleStatus> {
@@ -109,6 +163,13 @@ export function ImportLocalLRC(title: string, artist: string, durationSec: numbe
 }
 
 /**
+ * ImportTheme parses and saves a .gltheme document from raw JSON.
+ */
+export function ImportTheme(content: string): $CancellablePromise<theme$0.Document> {
+    return $Call.ByID(1863116336, content);
+}
+
+/**
  * ListAccountPlaylists returns the playlists of the signed-in account.
  */
 export function ListAccountPlaylists(): $CancellablePromise<google$0.PlaylistSummary[] | null> {
@@ -120,6 +181,13 @@ export function ListAccountPlaylists(): $CancellablePromise<google$0.PlaylistSum
  */
 export function ListPlaylists(): $CancellablePromise<store$0.Playlist[] | null> {
     return $Call.ByID(794155121);
+}
+
+/**
+ * ListThemes returns summaries of builtin and user themes.
+ */
+export function ListThemes(): $CancellablePromise<theme$0.Summary[] | null> {
+    return $Call.ByID(852727100);
 }
 
 /**
@@ -267,6 +335,14 @@ export function ResetQueue(): $CancellablePromise<void> {
 }
 
 /**
+ * SaveTheme validates and persists a user theme, then re-applies it if it is
+ * the active one.
+ */
+export function SaveTheme(doc: theme$0.Document): $CancellablePromise<void> {
+    return $Call.ByID(3959331264, doc);
+}
+
+/**
  * Seek moves playback to an absolute position in seconds.
  */
 export function Seek(sec: number): $CancellablePromise<void> {
@@ -278,6 +354,13 @@ export function Seek(sec: number): $CancellablePromise<void> {
  */
 export function SetFullscreen(want: boolean): $CancellablePromise<void> {
     return $Call.ByID(1082850775, want);
+}
+
+/**
+ * SetLanguage persists the UI language choice.
+ */
+export function SetLanguage(lang: string): $CancellablePromise<void> {
+    return $Call.ByID(4092211616, lang);
 }
 
 /**
@@ -313,6 +396,13 @@ export function ShowYouTubeMusic(): $CancellablePromise<void> {
  */
 export function Snapshot(): $CancellablePromise<$models.Snapshot> {
     return $Call.ByID(1238962894);
+}
+
+/**
+ * ThemeAllowedVars returns the CSS variables a theme may override.
+ */
+export function ThemeAllowedVars(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1537578199);
 }
 
 /**
