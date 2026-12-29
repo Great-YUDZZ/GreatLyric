@@ -135,7 +135,7 @@ export function MarketplaceView() {
                 </div>
                 <p className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>
                   {theme.author || t("anonymous")}
-                  {theme.license ? ` · ${theme.license}` : ""}
+                  {theme.license ? ` · ${theme.license}` : ""} · {theme.kind === "lyric" ? t("marketKindLyric") : t("marketKindApp")}
                 </p>
                 {theme.description && (
                   <p className="mt-2 line-clamp-3 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
@@ -149,6 +149,9 @@ export function MarketplaceView() {
                   </p>
                 )}
 
+                <p className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>
+                  {theme.kind === "lyric" ? t("marketActivateHint") : ""}
+                </p>
                 <div className="mt-auto pt-4">
                   {theme.removed ? (
                     <p className="text-[11px]" style={{ color: "var(--text-dim)" }}>
@@ -162,7 +165,11 @@ export function MarketplaceView() {
                       {theme.updateAvailable && (
                         <button
                           disabled={busyID === theme.id}
-                          onClick={() => void act(theme.id, () => PlayerService.UpdateMarketTheme(theme.id))}
+                          onClick={() => void act(theme.id, () =>
+                            theme.kind === "lyric"
+                              ? PlayerService.UpdateMarketRicsTheme(theme.id)
+                              : PlayerService.UpdateMarketTheme(theme.id),
+                          )}
                           className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-40"
                           style={{ background: "var(--accent)", color: "var(--on-accent)" }}
                         >
@@ -171,7 +178,11 @@ export function MarketplaceView() {
                       )}
                       <button
                         disabled={busyID === theme.id}
-                        onClick={() => void act(theme.id, () => PlayerService.UninstallMarketTheme(theme.id))}
+                        onClick={() => void act(theme.id, () =>
+                          theme.kind === "lyric"
+                            ? PlayerService.UninstallMarketRicsTheme(theme.id)
+                            : PlayerService.UninstallMarketTheme(theme.id),
+                        )}
                         className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition hover:bg-white/10 disabled:opacity-40"
                         style={{ border: "1px solid var(--border-strong)" }}
                       >
@@ -181,7 +192,11 @@ export function MarketplaceView() {
                   ) : (
                     <button
                       disabled={busyID === theme.id}
-                      onClick={() => void act(theme.id, () => PlayerService.InstallMarketTheme(theme.id))}
+                      onClick={() => void act(theme.id, () =>
+                        theme.kind === "lyric"
+                          ? PlayerService.InstallMarketRicsTheme(theme.id)
+                          : PlayerService.InstallMarketTheme(theme.id),
+                      )}
                       className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-40"
                       style={{ background: "var(--accent)", color: "var(--on-accent)" }}
                     >

@@ -11,6 +11,7 @@ export interface CatalogTheme {
     "version"?: string;
     "license"?: string;
     "description"?: string;
+    "kind"?: string;
     "downloadUrl": string;
     "updatedAt"?: string;
     "installed": boolean;
@@ -41,6 +42,7 @@ export interface Document {
  */
 export interface InstallRecord {
     "id": string;
+    "kind"?: string;
     "version": string;
     "downloadUrl": string;
     "installedAt": string;

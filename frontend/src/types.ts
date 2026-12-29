@@ -52,6 +52,7 @@ export interface CatalogTheme {
   version?: string;
   license?: string;
   description?: string;
+  kind?: string;
   downloadUrl: string;
   updatedAt?: string;
   installed: boolean;
@@ -64,6 +65,7 @@ export interface CatalogTheme {
 /** Record of an installed marketplace theme. */
 export interface InstallRecord {
   id: string;
+  kind?: string;
   version: string;
   downloadUrl: string;
   installedAt: string;

@@ -1,6 +1,51 @@
 {
   "format": 1,
   "generatedAt": "2026-12-29T00:00:00+08:00",
-  "themes": [],
+  "themes": [
+    {
+      "id": "default",
+      "name": "Default",
+      "author": "Better Lyrics",
+      "version": "upstream",
+      "license": "GPL-3.0-only",
+      "description": "@lyrics letter animation: lift and swell on long syllables; HDR word color rules. Ported to GreatLyric under GPL-3.0; see third_party/braccato/README.md.",
+      "kind": "lyric",
+      "downloadUrl": "https://raw.githubusercontent.com/Great-YUDZZ/GreatLyric/main/frontend/public/rics/default.rics",
+      "updatedAt": "2026-12-29T00:00:00+08:00"
+    },
+    {
+      "id": "material-pulse",
+      "name": "Material Pulse",
+      "author": "Better Lyrics",
+      "version": "upstream",
+      "license": "GPL-3.0-only",
+      "description": "Material 3 inspired lyric animation with pulse glow, backing tint, and ring instrumental marker. Ported to GreatLyric under GPL-3.0; see third_party/braccato/README.md.",
+      "kind": "lyric",
+      "downloadUrl": "https://raw.githubusercontent.com/Great-YUDZZ/GreatLyric/main/frontend/public/rics/material-pulse.rics",
+      "updatedAt": "2026-12-29T00:00:00+08:00"
+    },
+    {
+      "id": "material-pulse-timeline",
+      "name": "Material Pulse Timeline",
+      "author": "Better Lyrics",
+      "version": "upstream",
+      "license": "GPL-3.0-only",
+      "description": "Material 3 inspired timeline variant with expanding letter animation. Ported to GreatLyric under GPL-3.0; see third_party/braccato/README.md.",
+      "kind": "lyric",
+      "downloadUrl": "https://raw.githubusercontent.com/Great-YUDZZ/GreatLyric/main/frontend/public/rics/material-pulse-timeline.rics",
+      "updatedAt": "2026-12-29T00:00:00+08:00"
+    },
+    {
+      "id": "sunset-fm",
+      "name": "Sunset FM",
+      "author": "Better Lyrics",
+      "version": "upstream",
+      "license": "GPL-3.0-only",
+      "description": "Warm sunset lyric theme with crest/shimmer letter animation, glow, and gradient stage artwork. Ported to GreatLyric under GPL-3.0; see third_party/braccato/README.md.",
+      "kind": "lyric",
+      "downloadUrl": "https://raw.githubusercontent.com/Great-YUDZZ/GreatLyric/main/frontend/public/rics/sunset-fm.rics",
+      "updatedAt": "2026-12-29T00:00:00+08:00"
+    }
+  ],
   "takedowns": []
 }

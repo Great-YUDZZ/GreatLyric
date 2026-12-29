@@ -23,6 +23,12 @@ const DefaultMarketplaceIndexURL = "https://raw.githubusercontent.com/Great-YUDZ
 // MaxIndexBytes bounds the marketplace index download.
 const MaxIndexBytes = 2 << 20
 
+// Theme kinds offered through the marketplace.
+const (
+	ThemeKindApp   = "app"
+	ThemeKindLyric = "lyric"
+)
+
 // IndexEntry is one theme offered by the marketplace index.
 type IndexEntry struct {
 	ID          string `json:"id"`
@@ -31,8 +37,18 @@ type IndexEntry struct {
 	Version     string `json:"version,omitempty"`
 	License     string `json:"license,omitempty"`
 	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"`
 	DownloadURL string `json:"downloadUrl"`
 	UpdatedAt   string `json:"updatedAt,omitempty"`
+}
+
+// NormalizedKind returns the entry kind, defaulting legacy app themes to
+// ThemeKindApp.
+func (e IndexEntry) NormalizedKind() string {
+	if e.Kind == ThemeKindLyric || e.Kind == ThemeKindApp {
+		return e.Kind
+	}
+	return ThemeKindApp
 }
 
 // MarketIndex is the signed-off shape of the index.json document.
@@ -62,6 +78,7 @@ type CatalogTheme struct {
 // InstallRecord tracks an installed marketplace theme and where it came from.
 type InstallRecord struct {
 	ID          string `json:"id"`
+	Kind        string `json:"kind,omitempty"`
 	Version     string `json:"version"`
 	DownloadURL string `json:"downloadUrl"`
 	InstalledAt string `json:"installedAt"`
@@ -174,8 +191,18 @@ func ParseIndex(data []byte) (MarketIndex, error) {
 		if !themeIDPattern.MatchString(e.ID) {
 			return MarketIndex{}, fmt.Errorf("id tema tidak valid di index: %q", e.ID)
 		}
+		if e.Kind != "" && e.Kind != ThemeKindApp && e.Kind != ThemeKindLyric {
+			return MarketIndex{}, fmt.Errorf("kind tema tidak valid di index %q: %q", e.ID, e.Kind)
+		}
 		if _, isBuiltin := BuiltinByID(e.ID); isBuiltin {
 			return MarketIndex{}, fmt.Errorf("id tema bawaan %q tidak boleh ada di marketplace", e.ID)
+		}
+		if e.NormalizedKind() == ThemeKindLyric {
+			if _, isBuiltin := BuiltinRicsByID(e.ID); isBuiltin {
+				// Builtin lyric themes are already shipped in the app. The
+				// marketplace may still list them for discovery/install state,
+				// so only duplicate IDs within one kind are rejected below.
+			}
 		}
 		if err := validateDownloadURL(e.DownloadURL); err != nil {
 			return MarketIndex{}, fmt.Errorf("%s: %w", e.ID, err)
@@ -223,7 +250,7 @@ func FetchIndex(ctx context.Context, client *http.Client, indexURL string) (Mark
 	return ParseIndex(data)
 }
 
-// DownloadTheme downloads a .gltheme file with a size cap.
+// DownloadTheme downloads a theme file with a size cap.
 func DownloadTheme(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
 	if err := validateDownloadURL(rawURL); err != nil {
 		return nil, err
@@ -244,14 +271,18 @@ func DownloadTheme(ctx context.Context, client *http.Client, rawURL string) ([]b
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, fmt.Errorf("unduh tema: %s", resp.Status)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, MaxThemeBytes+1))
+	return io.ReadAll(io.LimitReader(resp.Body, MaxRicsBytes+1))
 }
 
 // BuildCatalog merges an index with local install state.
 func BuildCatalog(idx MarketIndex, installed []InstallRecord) []CatalogTheme {
-	byID := map[string]InstallRecord{}
+	byKey := map[string]InstallRecord{}
 	for _, r := range installed {
-		byID[r.ID] = r
+		kind := r.Kind
+		if kind == "" {
+			kind = ThemeKindApp
+		}
+		byKey[kind+"/"+r.ID] = r
 	}
 	removed := map[string]string{}
 	for _, t := range idx.Takedowns {
@@ -259,12 +290,14 @@ func BuildCatalog(idx MarketIndex, installed []InstallRecord) []CatalogTheme {
 	}
 	out := make([]CatalogTheme, 0, len(idx.Themes))
 	for _, e := range idx.Themes {
+		kind := e.NormalizedKind()
 		ct := CatalogTheme{IndexEntry: e}
+		ct.Kind = kind
 		if reason, gone := removed[e.ID]; gone {
 			ct.Removed = true
 			ct.RemoveReason = reason
 		}
-		if rec, ok := byID[e.ID]; ok {
+		if rec, ok := byKey[kind+"/"+e.ID]; ok {
 			ct.Installed = true
 			ct.InstalledVer = rec.Version
 			ct.UpdateAvail = !ct.Removed && rec.Version != "" && e.Version != "" && rec.Version != e.Version

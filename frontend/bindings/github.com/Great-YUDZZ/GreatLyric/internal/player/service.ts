@@ -65,6 +65,15 @@ export function AddPlaylist(name: string, linkOrID: string): $CancellablePromise
 }
 
 /**
+ * BuiltinRicsInstalled reports whether a builtin lyric theme should be shown
+ * as installed in the marketplace. The frontend uses it to label the shipped
+ * Better Lyrics themes without a network install.
+ */
+export function BuiltinRicsInstalled(id: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2322815176, id);
+}
+
+/**
  * ConnectGoogle opens the browser for the OAuth consent flow.
  */
 export function ConnectGoogle(): $CancellablePromise<void> {
@@ -217,11 +226,19 @@ export function ImportTheme(content: string): $CancellablePromise<theme$0.Docume
 }
 
 /**
- * InstallMarketTheme downloads a theme from the index, validates it against
- * the entry (ID must match), saves it, and records the install so updates are
- * detectable later. The download URL is taken from the freshly fetched index,
- * never from the caller, so a tampered client cannot point installs at
- * arbitrary hosts.
+ * InstallMarketRicsTheme downloads a lyric (.rics) theme from the index and
+ * saves it into the lyric-theme store. The index metadata wins for display
+ * fields so marketplace entries stay authoritative.
+ */
+export function InstallMarketRicsTheme(id: string): $CancellablePromise<theme$0.RicsDocument> {
+    return $Call.ByID(3041406947, id);
+}
+
+/**
+ * InstallMarketTheme downloads an app (.gltheme) theme from the index,
+ * validates it against the entry (ID must match), saves it, and records the
+ * install so updates are detectable later. The download URL is taken from the
+ * freshly fetched index, never from the caller.
  */
 export function InstallMarketTheme(id: string): $CancellablePromise<theme$0.Document> {
     return $Call.ByID(1181795762, id);
@@ -499,15 +516,30 @@ export function ToggleFullscreen(): $CancellablePromise<void> {
 }
 
 /**
+ * UninstallMarketRicsTheme removes an installed lyric theme. If it was active,
+ * playback falls back to the built-in DOM stage.
+ */
+export function UninstallMarketRicsTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2378712688, id);
+}
+
+/**
  * UninstallMarketTheme removes an installed marketplace theme and its record.
- * If it was active, the service falls back to the dynamic theme.
+ * Lyric themes are routed to the lyric store; app themes to the .gltheme store.
  */
 export function UninstallMarketTheme(id: string): $CancellablePromise<void> {
     return $Call.ByID(1034744305, id);
 }
 
 /**
- * UpdateMarketTheme reinstalls a theme when the index version differs.
+ * UpdateMarketRicsTheme reinstalls a lyric theme when the index version differs.
+ */
+export function UpdateMarketRicsTheme(id: string): $CancellablePromise<theme$0.RicsDocument> {
+    return $Call.ByID(802564845, id);
+}
+
+/**
+ * UpdateMarketTheme reinstalls an app theme when the index version differs.
  */
 export function UpdateMarketTheme(id: string): $CancellablePromise<theme$0.Document> {
     return $Call.ByID(3922095440, id);
