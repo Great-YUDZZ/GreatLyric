@@ -87,7 +87,7 @@ build/                konfigurasi build Wails
 
 ## Lisensi
 
-GPL-3.0. Lihat [LICENSE](LICENSE).
+GPL-3.0. Lihat [LICENSE](LICENSE) dan [NOTICE](NOTICE) untuk atribusi pihak ketiga, termasuk kredit inspirasi Better Lyrics (GPL-3.0, diimplementasikan ulang secara independen, tanpa menyalin kode mereka).
 
 ## Catatan
 
