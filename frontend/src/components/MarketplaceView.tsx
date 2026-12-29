@@ -25,11 +25,14 @@ export function MarketplaceView() {
       setCatalog(cat ?? []);
       setInstalled(inst ?? []);
     } catch (err) {
-      setError(String(err));
+      const message = String(err);
+      // The official index only exists once the repo commits are pushed.
+      // Show a friendly explanation instead of the raw runtime error.
+      setError(message.includes("404") ? t("marketCatalogUnavailable") : message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();

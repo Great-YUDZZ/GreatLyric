@@ -8,7 +8,7 @@ export const LANG_LABELS: Record<Lang, string> = {
 const id = {
   appTagline: "Lirik sinkron untuk YouTube Music",
   navHome: "Home",
-  navLyrics: "Lirik Sinkron",
+  navLyrics: "Lirik",
   navAccount: "Akun YouTube",
   navMarketplace: "Pasar Tema",
   navSettings: "Pengaturan",
@@ -39,7 +39,7 @@ const id = {
   noSongStartHint: "Belum ada lagu. Buka YouTube Music untuk mulai memutar.",
   playOrPause: "Play atau pause",
   off: "Offset",
-  syncedLyrics: "Lirik sinkron",
+  syncedLyrics: "Lirik",
   searchingLyrics: "Mencari lirik...",
   waitingLyrics: "Menunggu lirik untuk \"{title}\".",
   lyricsNotFound: "Lirik tidak ditemukan",
@@ -147,6 +147,7 @@ const id = {
   themeImported: "Tema \"{name}\" diimpor.",
   newThemeLabel: "Tema baru",
   dynamicThemeName: "Dinamis (wallpaper dan cover)",
+  marketCatalogUnavailable: "Katalog belum bisa diambil dari GitHub (404). Index resmi belum ter-push ke repo, jadi Pasar Tema masih kosong untuk sekarang.",
   marketTitle: "Tema komunitas",
   marketBody:
     "Tema diunduh dari index resmi di repo GreatLyric. Setiap tema membawa lisensinya sendiri, pastikan kamu membaca field lisensi sebelum memasangnya. Tema yang telah ditarik maintainer ditandai dan tidak bisa dipasang ulang.",
@@ -195,7 +196,7 @@ export type DictKey = keyof typeof id;
 const en: Record<DictKey, string> = {
   appTagline: "Synced lyrics for YouTube Music",
   navHome: "Home",
-  navLyrics: "Synced Lyrics",
+  navLyrics: "Lyrics",
   navAccount: "YouTube Account",
   navMarketplace: "Theme Market",
   navSettings: "Settings",
@@ -226,7 +227,7 @@ const en: Record<DictKey, string> = {
   noSongStartHint: "No song yet. Open YouTube Music to start playing.",
   playOrPause: "Play or pause",
   off: "Offset",
-  syncedLyrics: "Synced lyrics",
+  syncedLyrics: "Lyrics",
   searchingLyrics: "Searching for lyrics...",
   waitingLyrics: "Waiting for lyrics for \"{title}\".",
   lyricsNotFound: "Lyrics not found",
@@ -334,6 +335,7 @@ const en: Record<DictKey, string> = {
   themeImported: "Theme \"{name}\" imported.",
   newThemeLabel: "New theme",
   dynamicThemeName: "Dynamic (wallpaper and cover)",
+  marketCatalogUnavailable: "The catalog could not be fetched from GitHub (404). The official index has not been pushed to the repo yet, so the Theme Market is empty for now.",
   marketTitle: "Community themes",
   marketBody:
     "Themes are downloaded from the official index in the GreatLyric repo. Every theme carries its own license, make sure you read the license field before installing. Themes pulled by maintainers are marked and cannot be installed again.",
