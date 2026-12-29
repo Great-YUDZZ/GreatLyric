@@ -31,6 +31,7 @@ func main() {
 	application.RegisterEvent[ytm.PlaylistContents]("playlist:contents")
 	application.RegisterEvent[player.ThemeState]("theme:active")
 	application.RegisterEvent[[]theme.Summary]("theme:list")
+	application.RegisterEvent[[]theme.InstallRecord]("marketplace:changed")
 
 	ytmCtl := ytm.New()
 	var ui *application.WebviewWindow

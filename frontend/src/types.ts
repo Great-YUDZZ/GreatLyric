@@ -44,6 +44,32 @@ export interface ThemeState {
   vars: Record<string, string>;
 }
 
+/** One marketplace catalog entry merged with local install state. */
+export interface CatalogTheme {
+  id: string;
+  name: string;
+  author?: string;
+  version?: string;
+  license?: string;
+  description?: string;
+  downloadUrl: string;
+  updatedAt?: string;
+  installed: boolean;
+  installedVersion?: string;
+  updateAvailable: boolean;
+  removed: boolean;
+  removeReason?: string;
+}
+
+/** Record of an installed marketplace theme. */
+export interface InstallRecord {
+  id: string;
+  version: string;
+  downloadUrl: string;
+  installedAt: string;
+  commitHash?: string;
+}
+
 /** One entry of the editable session queue (backend-owned playback order). */
 export interface QueueEntry {
   id: string;

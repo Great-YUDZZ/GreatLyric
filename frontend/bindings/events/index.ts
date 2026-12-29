@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const LyricsLoaded = "lyrics:loaded";
 
 /**
+ * Name of the custom event "marketplace:changed".
+ */
+export const MarketplaceChanged = "marketplace:changed";
+
+/**
  * Name of the custom event "player:state".
  */
 export const PlayerState = "player:state";

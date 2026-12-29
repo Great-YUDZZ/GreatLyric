@@ -93,6 +93,14 @@ export function ExportThemeToFile(id: string, dest: string): $CancellablePromise
 }
 
 /**
+ * FetchMarketplace downloads the index and returns the catalog merged with
+ * local install state.
+ */
+export function FetchMarketplace(): $CancellablePromise<theme$0.CatalogTheme[] | null> {
+    return $Call.ByID(671383113);
+}
+
+/**
  * GetLanguage returns the persisted UI language ("id" or "en").
  */
 export function GetLanguage(): $CancellablePromise<string> {
@@ -170,6 +178,17 @@ export function ImportTheme(content: string): $CancellablePromise<theme$0.Docume
 }
 
 /**
+ * InstallMarketTheme downloads a theme from the index, validates it against
+ * the entry (ID must match), saves it, and records the install so updates are
+ * detectable later. The download URL is taken from the freshly fetched index,
+ * never from the caller, so a tampered client cannot point installs at
+ * arbitrary hosts.
+ */
+export function InstallMarketTheme(id: string): $CancellablePromise<theme$0.Document> {
+    return $Call.ByID(1181795762, id);
+}
+
+/**
  * ListAccountPlaylists returns the playlists of the signed-in account.
  */
 export function ListAccountPlaylists(): $CancellablePromise<google$0.PlaylistSummary[] | null> {
@@ -188,6 +207,13 @@ export function ListPlaylists(): $CancellablePromise<store$0.Playlist[] | null> 
  */
 export function ListThemes(): $CancellablePromise<theme$0.Summary[] | null> {
     return $Call.ByID(852727100);
+}
+
+/**
+ * MarketInstalled lists locally installed marketplace themes.
+ */
+export function MarketInstalled(): $CancellablePromise<theme$0.InstallRecord[] | null> {
+    return $Call.ByID(3671772672);
 }
 
 /**
@@ -343,6 +369,13 @@ export function SaveTheme(doc: theme$0.Document): $CancellablePromise<void> {
 }
 
 /**
+ * SearchMarketplace filters the catalog by name, author, or ID.
+ */
+export function SearchMarketplace(query: string): $CancellablePromise<theme$0.CatalogTheme[] | null> {
+    return $Call.ByID(1264303741, query);
+}
+
+/**
  * Seek moves playback to an absolute position in seconds.
  */
 export function Seek(sec: number): $CancellablePromise<void> {
@@ -410,6 +443,21 @@ export function ThemeAllowedVars(): $CancellablePromise<string[] | null> {
  */
 export function ToggleFullscreen(): $CancellablePromise<void> {
     return $Call.ByID(3523659823);
+}
+
+/**
+ * UninstallMarketTheme removes an installed marketplace theme and its record.
+ * If it was active, the service falls back to the dynamic theme.
+ */
+export function UninstallMarketTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1034744305, id);
+}
+
+/**
+ * UpdateMarketTheme reinstalls a theme when the index version differs.
+ */
+export function UpdateMarketTheme(id: string): $CancellablePromise<theme$0.Document> {
+    return $Call.ByID(3922095440, id);
 }
 
 /**

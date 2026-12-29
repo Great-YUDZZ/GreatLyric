@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"reflect"
 	"strings"
 	"sync"
@@ -73,6 +74,10 @@ type Service struct {
 	themes        *theme.Store
 	activeThemeID string
 	language      string
+
+	marketHistory    *theme.InstallHistory
+	marketURL        string
+	marketHTTPClient *http.Client
 }
 
 // Deps groups the service dependencies to keep the constructor readable.
@@ -95,6 +100,9 @@ type Deps struct {
 
 	// Themes is the user theme store. Nil uses a temp-dir store.
 	Themes *theme.Store
+
+	// MarketplaceIndexURL overrides the community index location (tests).
+	MarketplaceIndexURL string
 }
 
 func New(d Deps) *Service {
@@ -120,6 +128,12 @@ func New(d Deps) *Service {
 		s.themes = theme.NewStore("")
 	}
 	s.activeThemeID, s.language = s.themes.LoadState()
+	s.marketURL = d.MarketplaceIndexURL
+	if s.themes.Dir() != "" {
+		s.marketHistory = theme.NewInstallHistory(s.themes.Dir())
+	} else {
+		s.marketHistory = theme.NewInstallHistory("")
+	}
 	s.loadPlaylistCacheLocked()
 	s.rebuildFetcher()
 	return s

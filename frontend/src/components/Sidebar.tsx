@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Home, ListMusic, Mic2, Pencil, Plus, Settings, Trash2, UserRound, X } from "lucide-react";
+import { Check, Home, ListMusic, Mic2, Pencil, Plus, Settings, Store, Trash2, UserRound, X } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import { usePlaylists } from "../hooks/usePlaylists";
 import type { AccountPlaylist, Playlist } from "../types";
 
-export type View = "home" | "lyrics" | "playlist" | "account" | "settings";
+export type View = "home" | "lyrics" | "playlist" | "account" | "settings" | "marketplace";
 
 interface SidebarProps {
   view: View;
@@ -17,6 +17,7 @@ const NAV = [
   { id: "home" as View, label: "Home", icon: Home },
   { id: "lyrics" as View, label: "Synced Lyrics", icon: Mic2 },
   { id: "account" as View, label: "Akun YouTube", icon: UserRound },
+  { id: "marketplace" as View, label: "Pasar Tema", icon: Store },
 ];
 
 const inputClass = "w-full rounded-full px-3 py-1.5 text-xs outline-none";

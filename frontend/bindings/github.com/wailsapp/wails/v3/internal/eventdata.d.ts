@@ -25,6 +25,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "lyrics:loaded": lyrics$0.Result;
+            "marketplace:changed": theme$0.InstallRecord[] | null;
             "player:state": ytm$0.State;
             "playlist:contents": ytm$0.PlaylistContents;
             "playlists:changed": store$0.Playlist[] | null;
