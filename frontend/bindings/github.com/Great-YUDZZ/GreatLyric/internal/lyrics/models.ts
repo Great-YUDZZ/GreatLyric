@@ -35,14 +35,14 @@ export enum Status {
      */
     $zero = "",
 
+    StatusSynced = "synced",
+    StatusPlainOnly = "plain_only",
+    StatusNotFound = "not_found",
+
     /**
      * StatusInstrumental means the source only had instrumental markers.
      */
     StatusInstrumental = "instrumental",
-
-    StatusSynced = "synced",
-    StatusPlainOnly = "plain_only",
-    StatusNotFound = "not_found",
 };
 
 /**

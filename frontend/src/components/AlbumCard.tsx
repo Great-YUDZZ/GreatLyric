@@ -1,4 +1,5 @@
 import { Music2 } from "lucide-react";
+import { useLanguage } from "../i18n/LanguageContext";
 import type { PlayerState } from "../types";
 import { formatTime } from "../lib/format";
 
@@ -9,6 +10,7 @@ interface AlbumCardProps {
 }
 
 export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
+  const { t } = useLanguage();
   const duration = player?.durationSec ?? 0;
   const pct = duration > 0 ? Math.min(100, (positionSec / duration) * 100) : 0;
 
@@ -40,9 +42,9 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
         </div>
 
         <div key={player?.videoId || player?.title || "none"} className="title-enter mt-4 px-1 text-center">
-          <div className="truncate font-display text-lg font-extrabold">{player?.title || "Belum ada lagu"}</div>
+          <div className="truncate font-display text-lg font-extrabold">{player?.title || t("noSong")}</div>
           <div className="truncate text-sm" style={{ color: "var(--text-muted)" }}>
-            {player?.artist || "Buka YouTube Music untuk mulai"}
+            {player?.artist || t("artistFallbackOpen")}
           </div>
         </div>
 
@@ -52,7 +54,7 @@ export function AlbumCard({ player, positionSec, onSeek }: AlbumCardProps) {
             style={{ background: "var(--border)" }}
             onClick={seek}
             role="slider"
-            aria-label="Posisi lagu"
+            aria-label={t("songPosition")}
             aria-valuemin={0}
             aria-valuemax={duration}
             aria-valuenow={positionSec}

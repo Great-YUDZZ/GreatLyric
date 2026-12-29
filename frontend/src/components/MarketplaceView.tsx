@@ -3,8 +3,10 @@ import { Download, RefreshCw, Search, Store, Trash2, TriangleAlert } from "lucid
 import { Events } from "@wailsio/runtime";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { CatalogTheme, InstallRecord } from "../types";
+import { useLanguage } from "../i18n/LanguageContext";
 
 export function MarketplaceView() {
+  const { t } = useLanguage();
   const [catalog, setCatalog] = useState<CatalogTheme[]>([]);
   const [installed, setInstalled] = useState<InstallRecord[]>([]);
   const [query, setQuery] = useState("");
@@ -63,7 +65,7 @@ export function MarketplaceView() {
           <div className="label-xs flex items-center gap-1.5">
             <Store size={12} /> Marketplace
           </div>
-          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight">Tema komunitas</h1>
+          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight">{t("marketTitle")}</h1>
         </div>
         <button
           onClick={() => void load()}
@@ -71,14 +73,12 @@ export function MarketplaceView() {
           className="flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-50"
           style={{ border: "1px solid var(--border-strong)" }}
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Muat ulang katalog
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> {t("marketReload")}
         </button>
       </div>
 
       <p className="mt-3 max-w-[560px] text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        Tema diunduh dari index resmi di repo GreatLyric. Setiap tema membawa lisensinya sendiri, pastikan kamu
-        membaca field lisensi sebelum memasangnya. Tema yang telah ditarik maintainer ditandai dan tidak bisa
-        dipasang ulang.
+        {t("marketBody")}
       </p>
 
       <div className="mt-4 flex items-center gap-2">
@@ -87,7 +87,7 @@ export function MarketplaceView() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama tema, pembuat, atau id..."
+            placeholder={t("marketSearchPlaceholder")}
             className="w-full rounded-full py-2.5 pl-9 pr-4 text-sm outline-none"
             style={{ background: "var(--glass-soft)", border: "1px solid var(--border)", color: "var(--text)" }}
           />
@@ -103,7 +103,7 @@ export function MarketplaceView() {
       <div className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1">
         {loading && catalog.length === 0 ? (
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            Mengambil katalog dari GitHub...
+            {t("marketLoading")}
           </p>
         ) : visible.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
@@ -111,9 +111,7 @@ export function MarketplaceView() {
               <Store size={20} style={{ color: "var(--text-muted)" }} />
             </div>
             <p className="mt-4 max-w-[380px] text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              {query
-                ? "Tidak ada tema yang cocok dengan pencarian."
-                : "Belum ada tema komunitas di katalog. Index resmi masih kosong, tema pertama bakal muncul di sini."}
+              {query ? t("marketEmptyQuery") : t("marketEmpty")}
             </p>
           </div>
         ) : (
@@ -133,7 +131,7 @@ export function MarketplaceView() {
                   )}
                 </div>
                 <p className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>
-                  {theme.author || "Anonim"}
+                  {theme.author || t("anonymous")}
                   {theme.license ? ` · ${theme.license}` : ""}
                 </p>
                 {theme.description && (
@@ -144,19 +142,19 @@ export function MarketplaceView() {
                 {theme.removed && (
                   <p className="mt-2 flex items-start gap-1.5 rounded-[10px] px-2 py-1.5 text-[11px] leading-relaxed" style={{ background: "rgba(248,113,113,0.12)", color: "#fca5a5" }}>
                     <TriangleAlert size={12} className="mt-0.5 shrink-0" />
-                    <span>Ditarik dari marketplace{theme.removeReason ? `: ${theme.removeReason}` : ""}.</span>
+                    <span>{t("marketRemoved")}{theme.removeReason ? `: ${theme.removeReason}` : ""}.</span>
                   </p>
                 )}
 
                 <div className="mt-auto pt-4">
                   {theme.removed ? (
                     <p className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-                      Tidak tersedia untuk dipasang.
+                      {t("marketRemovedSuffix")}
                     </p>
                   ) : theme.installed ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                        Terpasang{theme.installedVersion ? ` v${theme.installedVersion}` : ""}
+                        {t("marketInstalled")}{theme.installedVersion ? ` v${theme.installedVersion}` : ""}
                       </span>
                       {theme.updateAvailable && (
                         <button
@@ -165,7 +163,7 @@ export function MarketplaceView() {
                           className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-40"
                           style={{ background: "var(--accent)", color: "var(--on-accent)" }}
                         >
-                          <RefreshCw size={12} /> Perbarui
+                          <RefreshCw size={12} /> {t("marketUpdate")}
                         </button>
                       )}
                       <button
@@ -174,7 +172,7 @@ export function MarketplaceView() {
                         className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition hover:bg-white/10 disabled:opacity-40"
                         style={{ border: "1px solid var(--border-strong)" }}
                       >
-                        <Trash2 size={12} /> Copot
+                        <Trash2 size={12} /> {t("marketUninstall")}
                       </button>
                     </div>
                   ) : (
@@ -184,7 +182,7 @@ export function MarketplaceView() {
                       className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-40"
                       style={{ background: "var(--accent)", color: "var(--on-accent)" }}
                     >
-                      <Download size={12} /> {busyID === theme.id ? "Memasang..." : "Pasang tema"}
+                      <Download size={12} /> {busyID === theme.id ? t("marketInstalling") : t("marketInstall")}
                     </button>
                   )}
                 </div>
@@ -196,7 +194,7 @@ export function MarketplaceView() {
 
       {installed.length > 0 && (
         <p className="mt-3 text-[11px]" style={{ color: "var(--text-dim)" }}>
-          {installed.length} tema marketplace terpasang. Aktifkan lewat Settings, bagian Tema.
+          {installed.length} {t("marketInstalledNote")}
         </p>
       )}
     </div>

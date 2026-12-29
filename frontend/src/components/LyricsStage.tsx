@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { ExternalLink, LocateFixed, Mic2, Music2 } from "lucide-react";
 import type { LyricLine, LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface LyricsStageProps {
   lyrics: LyricsResult | null;
@@ -16,6 +17,7 @@ const ANCHOR = 0.44;
 const GAP_FOR_INSTRUMENTAL = 8;
 
 export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
+  const { t } = useLanguage();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const animRef = useRef<number | null>(null);
@@ -146,22 +148,22 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
   if (!player?.title) {
     return (
       <Empty
-        title="Belum ada lagu"
-        body="Putar lagu di YouTube Music, liriknya akan muncul di sini mengikuti irama."
-        action="Buka YouTube Music"
+        title={t("noSongLyricsTitle")}
+        body={t("noSongLyricsBody")}
+        action={t("openYouTube")}
         onAction={onOpenYouTube}
       />
     );
   }
   if (!lyrics) {
-    return <Empty title="Mencari lirik..." body={`Menunggu lirik untuk "${player.title}".`} />;
+    return <Empty title={t("searchingLyrics")} body={t("waitingLyrics", { title: player.title })} />;
   }
   if (lyrics.status === "not_found") {
     return (
       <Empty
-        title="Lirik tidak ditemukan"
-        body="Musik tetap jalan. Coba lagu lain, atau buka YouTube Music untuk melihat lirik bawaannya."
-        action="Buka YouTube Music"
+        title={t("lyricsNotFound")}
+        body={t("lyricsNotFoundBody")}
+        action={t("openYouTube")}
         onAction={onOpenYouTube}
       />
     );
@@ -219,7 +221,7 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
             className="glass-strong absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
           >
             <LocateFixed size={13} />
-            Sync ke lirik
+            {t("syncToLyric")}
           </button>
         )}
       </div>
@@ -276,6 +278,7 @@ function singerColor(singer: number): string {
 
 // Unsynchronised lyrics scroll at a reading pace until the user takes over.
 function PlainLyrics({ text }: { text: string }) {
+  const { t } = useLanguage();
   const ref = useRef<HTMLDivElement | null>(null);
   const [auto, setAuto] = useState(true);
 
@@ -315,7 +318,7 @@ function PlainLyrics({ text }: { text: string }) {
         onClick={() => setAuto((a) => !a)}
         className="glass-strong absolute bottom-2 right-2 rounded-full px-3 py-1 text-[11px] font-semibold"
       >
-        {auto ? "Jeda auto-scroll" : "Lanjut auto-scroll"}
+        {auto ? t("pauseAutoScroll") : t("resumeAutoScroll")}
       </button>
     </div>
   );
@@ -363,10 +366,11 @@ function InstrumentalGap({
 }
 
 function StageLabel() {
+  const { t } = useLanguage();
   return (
     <div className="flex items-center gap-2">
       <Mic2 size={13} style={{ color: "var(--text-dim)" }} />
-      <span className="label-xs">Synced lyrics</span>
+      <span className="label-xs">{t("syncedLyrics")}</span>
     </div>
   );
 }

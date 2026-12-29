@@ -2,6 +2,7 @@ import { ListMusic, Play, RotateCcw } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { Playlist, PlaylistContents, PlayerState } from "../types";
 import { formatTime } from "../lib/format";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface PlaylistViewProps {
   playlist: Playlist | null;
@@ -16,6 +17,7 @@ export function videoThumb(videoID: string): string {
 }
 
 export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem }: PlaylistViewProps) {
+  const { t } = useLanguage();
   const items = contents?.items ?? [];
 
   return (
@@ -23,10 +25,10 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
       <div className="flex items-center gap-5">
         <PlaylistCover videoIDs={items.map((item) => item.videoId)} size={120} />
         <div className="min-w-0 flex-1">
-          <div className="label-xs">Playlist</div>
+          <div className="label-xs">{t("playlistLabel")}</div>
           <h1 className="mt-1 truncate font-display text-3xl font-extrabold tracking-tight">{playlist?.name ?? "Playlist"}</h1>
           <div className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-            {items.length > 0 ? `${items.length} lagu` : "Memuat isi playlist..."}
+            {items.length > 0 ? t("songCount", { count: items.length }) : t("loadingPlaylist")}
           </div>
           <div className="mt-4 flex gap-2">
             <button
@@ -35,24 +37,24 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}
             >
               <Play size={14} className="ml-0.5" />
-              Putar semua
+              {t("playAll")}
             </button>
             <button
               onClick={() => void PlayerService.ShowYouTubeMusic()}
               className="rounded-full px-4 py-2 text-sm font-semibold transition hover:bg-white/10"
               style={{ border: "1px solid var(--border-strong)" }}
             >
-              Buka di YT Music
+              {t("openInYT")}
             </button>
             {playlist && (
               <button
                 onClick={() => void PlayerService.RefreshPlaylist(playlist.id).catch(console.error)}
-                title="Muat ulang daftar lagu dari YouTube Music (lewati cache)"
+                title={t("reloadContentsTitle")}
                 className="flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition hover:bg-white/10"
                 style={{ border: "1px solid var(--border-strong)" }}
               >
                 <RotateCcw size={14} />
-                Muat ulang isi
+                {t("reloadContents")}
               </button>
             )}
           </div>
@@ -66,8 +68,7 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
               <ListMusic size={20} style={{ color: "var(--text-muted)" }} />
             </div>
             <p className="mt-4 max-w-[340px] text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              Isi playlist sedang dibaca dari YouTube Music. Kalau tidak muncul, pastikan sudah login lalu buka lagi
-              playlist-nya dari sidebar.
+              {t("playlistEmptyBody")}
             </p>
           </div>
         ) : (
@@ -92,7 +93,7 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold" style={isCurrent ? undefined : { color: "var(--text-muted)" }}>
-                    {item.title || "Tanpa judul"}
+                    {item.title || t("untitled")}
                   </div>
                   <div className="truncate text-xs" style={{ color: "var(--text-dim)" }}>
                     {item.artist}

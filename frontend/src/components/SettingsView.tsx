@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Check, ExternalLink, FileText, Trash2, Upload } fro
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { PlayerState, ThemeState } from "../types";
 import { ThemeEditor } from "./ThemeEditor";
+import { useLanguage } from "../i18n/LanguageContext";
+import { LANG_LABELS, type Lang } from "../i18n/locales";
 
 interface ProviderSetting {
   id: string;
@@ -13,13 +15,14 @@ interface Settings {
   providers: ProviderSetting[];
 }
 
-const PROVIDER_META: Record<string, { label: string; desc: string }> = {
-  local: { label: "LRC Lokal", desc: "File lirik milikmu. Prioritas tertinggi." },
-  lrclib: { label: "LRCLIB", desc: "Database lirik komunitas." },
-  youtube: { label: "YouTube Captions", desc: "Caption dari pemutar YouTube Music." },
+const PROVIDER_META: Record<string, { labelKey: "providerLocal" | "providerLRCLIB" | "providerYouTube"; descKey: "providerLocalDesc" | "providerLRCLIBDesc" | "providerYouTubeDesc" }> = {
+  local: { labelKey: "providerLocal", descKey: "providerLocalDesc" },
+  lrclib: { labelKey: "providerLRCLIB", descKey: "providerLRCLIBDesc" },
+  youtube: { labelKey: "providerYouTube", descKey: "providerYouTubeDesc" },
 };
 
 export function SettingsView({ player, themeState }: { player: PlayerState | null; themeState: ThemeState }) {
+  const { t, lang, setLang } = useLanguage();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [hasLocal, setHasLocal] = useState(false);
   const [content, setContent] = useState("");
@@ -65,7 +68,7 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
     try {
       await PlayerService.ImportLocalLRC(player.title, player.artist, player.durationSec, content);
       await PlayerService.ReloadLyrics();
-      setMessage("LRC tersimpan, lirik dimuat ulang.");
+      setMessage(t("lrcSaved"));
       await load();
     } catch (err) {
       setMessage(String(err));
@@ -80,7 +83,7 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
       await PlayerService.DeleteLocalLRC(player.title, player.artist, player.durationSec);
       await PlayerService.ReloadLyrics();
       setContent("");
-      setMessage("LRC lokal dihapus.");
+      setMessage(t("lrcDeleted"));
       await load();
     } catch (err) {
       setMessage(String(err));
@@ -89,18 +92,44 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
 
   return (
     <div className="glass flex h-full min-h-0 flex-col overflow-y-auto rounded-[28px] p-6">
-      <div className="label-xs">Pengaturan</div>
-      <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight">Sumber lirik dan file lokal</h1>
+      <div className="label-xs">{t("settingsLabel")}</div>
+      <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight">{t("settingsTitle")}</h1>
 
       <section className="mt-7">
-        <h2 className="font-display text-sm font-bold">Urutan sumber lirik</h2>
+        <h2 className="font-display text-sm font-bold">{t("languageTitle")}</h2>
         <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Sumber teratas dicoba lebih dulu. Kalau tidak ada lirik sinkron, aplikasi turun ke sumber berikutnya.
+          {t("languageBody")}
+        </p>
+        <div className="mt-3 flex gap-2" role="radiogroup" aria-label={t("languageTitle")}>
+          {(Object.keys(LANG_LABELS) as Lang[]).map((code) => (
+            <button
+              key={code}
+              role="radio"
+              aria-checked={lang === code}
+              onClick={() => setLang(code)}
+              className="rounded-full px-4 py-2 text-xs font-semibold transition hover:bg-white/10"
+              style={{
+                border: `1px solid ${lang === code ? "var(--border-strong)" : "var(--border)"}`,
+                background: lang === code ? "var(--glass-soft)" : "transparent",
+              }}
+            >
+              {LANG_LABELS[code]}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-7">
+        <h2 className="font-display text-sm font-bold">{t("providerOrder")}</h2>
+        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          {t("providerOrderHint")}
         </p>
 
         <div className="mt-3 flex flex-col gap-2">
           {settings?.providers.map((p, i, all) => {
-            const meta = PROVIDER_META[p.id] ?? { label: p.id, desc: "" };
+            const meta = PROVIDER_META[p.id] ?? { labelKey: p.id as never, descKey: "" as never };
+            const label = PROVIDER_META[p.id] ? t(meta.labelKey) : p.id;
+            const desc = PROVIDER_META[p.id] ? t(meta.descKey) : "";
             return (
               <div
                 key={p.id}
@@ -108,22 +137,22 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
                 style={{ background: "var(--glass-soft)", border: "1px solid var(--border)" }}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold">{meta.label}</div>
+                  <div className="truncate text-sm font-semibold">{label}</div>
                   <div className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
-                    {meta.desc}
+                    {desc}
                   </div>
                 </div>
-                <IconButton label="Naikkan prioritas" onClick={() => void move(p.id, -1)} disabled={i === 0}>
+                <IconButton label={t("moveProviderUp")} onClick={() => void move(p.id, -1)} disabled={i === 0}>
                   <ArrowUp size={13} />
                 </IconButton>
-                <IconButton label="Turunkan prioritas" onClick={() => void move(p.id, 1)} disabled={i === all.length - 1}>
+                <IconButton label={t("moveProviderDown")} onClick={() => void move(p.id, 1)} disabled={i === all.length - 1}>
                   <ArrowDown size={13} />
                 </IconButton>
                 <button
                   onClick={() => void toggle(p.id, !p.enabled)}
                   role="switch"
                   aria-checked={p.enabled}
-                  aria-label={`Aktifkan ${meta.label}`}
+                  aria-label={t("enableProvider", { label })}
                   className="relative h-6 w-11 shrink-0 rounded-full transition"
                   style={{ background: p.enabled ? "var(--accent)" : "var(--border-strong)" }}
                 >
@@ -145,9 +174,9 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
       </section>
 
       <section className="mt-8">
-        <h2 className="font-display text-sm font-bold">Pemutar YouTube Music</h2>
+        <h2 className="font-display text-sm font-bold">{t("ytPlayerTitle")}</h2>
         <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Jendela YouTube Music dimuat di latar belakang saat aplikasi dibuka. Buka hanya saat perlu login atau memilih lagu.
+          {t("ytPlayerBody")}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
@@ -156,14 +185,14 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
             style={{ border: "1px solid var(--border-strong)" }}
           >
             <ExternalLink size={13} />
-            Buka YouTube Music
+            {t("openYouTube")}
           </button>
           <button
             onClick={() => void PlayerService.HideYouTubeMusic()}
             className="rounded-full px-4 py-2 text-xs font-semibold transition hover:bg-white/10"
             style={{ border: "1px solid var(--border-strong)" }}
           >
-            Sembunyikan
+            {t("hide")}
           </button>
         </div>
       </section>
@@ -171,12 +200,12 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
       <ThemeEditor active={themeState} />
 
       <section className="mt-8">
-        <h2 className="font-display text-sm font-bold">LRC lokal untuk lagu ini</h2>
+        <h2 className="font-display text-sm font-bold">{t("localLrcTitle")}</h2>
         {player?.title ? (
           <>
             <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
               {player.title} - {player.artist}
-              {hasLocal ? " · sudah ada file lokal" : ""}
+              {hasLocal ? ` · ${t("localExists")}` : ""}
             </p>
 
             <div className="mt-3 flex flex-wrap gap-2">
@@ -185,7 +214,7 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
                 style={{ border: "1px solid var(--border-strong)" }}
               >
                 <Upload size={13} />
-                Pilih file .lrc
+                {t("chooseLrcFile")}
                 <input type="file" accept=".lrc,.txt,text/plain" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
               </label>
               {hasLocal && (
@@ -195,7 +224,7 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
                   style={{ border: "1px solid var(--border-strong)" }}
                 >
                   <Trash2 size={13} />
-                  Hapus file lokal
+                  {t("deleteLocalFile")}
                 </button>
               )}
             </div>
@@ -203,7 +232,7 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Atau tempel isi LRC di sini, misal [00:12.34] baris lirik"
+              placeholder={t("pasteLrcPlaceholder")}
               spellCheck={false}
               className="mt-3 h-40 w-full resize-none rounded-[16px] p-3 font-mono text-xs outline-none"
               style={{ background: "var(--glass-soft)", border: "1px solid var(--border)", color: "var(--text)" }}
@@ -216,12 +245,12 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}
             >
               <FileText size={13} />
-              {busy ? "Menyimpan..." : "Simpan LRC dan muat ulang lirik"}
+              {busy ? t("saving") : t("saveAndReloadLyrics")}
             </button>
           </>
         ) : (
           <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-            Putar lagu dulu supaya file bisa dikaitkan dengan lagunya.
+            {t("playSongFirst")}
           </p>
         )}
         {message && (

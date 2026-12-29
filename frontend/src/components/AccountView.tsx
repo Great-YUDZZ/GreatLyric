@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ListMusic, LogIn, Play, RefreshCw, UserRound } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { AccountPlaylist } from "../types";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface GoogleStatus {
   configured: boolean;
@@ -17,6 +18,7 @@ const FILTERS = ["Playlist", "Podcast", "Lagu", "Album", "Artis", "Profil"];
 type SortKey = "recent" | "name" | "count";
 
 export function AccountView({ onOpenPlaylist }: AccountViewProps) {
+  const { t } = useLanguage();
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [playlists, setPlaylists] = useState<AccountPlaylist[]>([]);
   const [filter, setFilter] = useState("Playlist");
@@ -76,9 +78,9 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
             <UserRound size={18} />
           </div>
           <div>
-            <div className="label-xs">Akun YouTube</div>
+            <div className="label-xs">{t("accountLabel")}</div>
             <div className="text-sm font-semibold" style={{ color: "var(--text-muted)" }}>
-              {status?.authorized ? "Terhubung" : status?.configured ? "Belum terhubung" : "Kredensial belum ada"}
+              {status?.authorized ? t("connected") : status?.configured ? t("notConnected") : t("noCredentials")}
             </div>
           </div>
         </div>
@@ -90,7 +92,7 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
             style={{ border: "1px solid var(--border-strong)" }}
           >
             <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
-            Muat ulang
+            {t("reload")}
           </button>
         ) : (
           <button
@@ -100,17 +102,17 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
             style={{ background: "var(--accent)", color: "var(--on-accent)" }}
           >
             <LogIn size={14} />
-            {busy ? "Menunggu browser..." : "Hubungkan Google"}
+            {busy ? t("connectingGoogle") : t("connectGoogle")}
           </button>
         )}
       </div>
 
       <div className="mt-5 flex gap-6 text-sm font-semibold" style={{ borderBottom: "1px solid var(--border)" }}>
         <button className="pb-2.5" style={{ borderBottom: "2px solid var(--text)" }}>
-          Koleksi
+          {t("collection")}
         </button>
         <button className="pb-2.5" disabled style={{ color: "var(--text-dim)" }}>
-          Download
+          {t("downloads")}
         </button>
       </div>
 
@@ -140,9 +142,9 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
             className="appearance-none rounded-full py-1.5 pl-3.5 pr-8 text-xs font-semibold outline-none"
             style={{ background: "var(--glass-soft)", border: "1px solid var(--border-strong)", color: "var(--text)" }}
           >
-            <option value="recent">Aktivitas terbaru</option>
-            <option value="name">Nama A-Z</option>
-            <option value="count">Paling banyak lagu</option>
+            <option value="recent">{t("sortRecent")}</option>
+            <option value="name">{t("sortName")}</option>
+            <option value="count">{t("sortCount")}</option>
           </select>
           <ChevronDown size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
         </div>
@@ -163,9 +165,9 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
             <p className="mt-4 max-w-[380px] text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {status?.authorized
                 ? busy
-                  ? "Mengambil playlist dari akunmu..."
-                  : "Belum ada playlist yang termuat."
-                : "Hubungkan akun Google untuk melihat semua playlist YouTube Music-mu di sini."}
+                  ? t("loadingAccountPlaylists")
+                  : t("noAccountPlaylists")
+                : t("connectAccountHint")}
             </p>
           </div>
         ) : (
@@ -183,7 +185,7 @@ export function AccountView({ onOpenPlaylist }: AccountViewProps) {
                 <div className="mt-2.5 px-0.5">
                   <div className="truncate text-sm font-semibold">{pl.title}</div>
                   <div className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
-                    Playlist · {pl.itemCount} lagu
+                    {t("playlistLabel")} · {t("songCount", { count: pl.itemCount })}
                   </div>
                 </div>
               </button>

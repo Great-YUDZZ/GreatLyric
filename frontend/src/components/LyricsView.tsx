@@ -5,6 +5,7 @@ import { AlbumCard } from "./AlbumCard";
 import { LyricsStage } from "./LyricsStage";
 import { PlayerDock } from "./PlayerDock";
 import { QueuePanel } from "./QueuePanel";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface LyricsViewProps {
   immersive: boolean;
@@ -29,6 +30,7 @@ interface LyricsViewProps {
 
 export function LyricsView(props: LyricsViewProps) {
   const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { t } = useLanguage();
   const [queueOpen, setQueueOpen] = useState(false);
 
   if (immersive) {
@@ -66,7 +68,7 @@ export function LyricsView(props: LyricsViewProps) {
           style={{ border: "1px solid var(--border)" }}
         >
           <ListMusic size={12} />
-          Antrean
+          {t("queue")}
         </button>
         <LyricsStage
           lyrics={lyrics}

@@ -1,6 +1,7 @@
 import { Minus, Pause, Play, Plus, SkipBack, SkipForward } from "lucide-react";
 import type { PlayerState } from "../types";
 import { formatOffset } from "../lib/format";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface PlayerDockProps {
   player: PlayerState | null;
@@ -12,6 +13,7 @@ interface PlayerDockProps {
 }
 
 export function PlayerDock({ player, offsetMs, onChangeOffset, onPlayPause, onNext, onPrevious }: PlayerDockProps) {
+  const { t } = useLanguage();
   return (
     <div className="flex flex-col items-center gap-3">
       <div className="glass-strong flex items-center gap-2 rounded-full px-3 py-2">
@@ -32,7 +34,7 @@ export function PlayerDock({ player, offsetMs, onChangeOffset, onPlayPause, onNe
       </div>
 
       <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
-        <span className="mono">Offset {formatOffset(offsetMs)}</span>
+        <span className="mono">{t("off")} {formatOffset(offsetMs)}</span>
         <button
           onClick={() => onChangeOffset(-100)}
           className="grid h-6 w-6 place-items-center rounded-full transition hover:bg-white/10"

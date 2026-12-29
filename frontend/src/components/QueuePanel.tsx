@@ -3,6 +3,7 @@ import { ListMusic, Menu, RotateCcw, Volume2, X } from "lucide-react";
 import type { QueueEntry, QueueSnapshot } from "../types";
 import { formatTime } from "../lib/format";
 import { videoThumb } from "./PlaylistView";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface QueuePanelProps {
   open: boolean;
@@ -19,6 +20,7 @@ function durLabel(entry: QueueEntry): string {
 }
 
 export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, onReorder, onReset }: QueuePanelProps) {
+  const { t } = useLanguage();
   const [draggedID, setDraggedID] = useState<string | null>(null);
   const [overID, setOverID] = useState<string | null>(null);
   const [openMenuID, setOpenMenuID] = useState<string | null>(null);
@@ -67,14 +69,14 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ListMusic size={15} />
-          <span className="font-display text-sm font-bold">Antrean</span>
+          <span className="font-display text-sm font-bold">{t("queue")}</span>
           {!empty && (
             <span className="mono text-[11px]" style={{ color: "var(--text-dim)" }}>
-              {upcoming.length} berikutnya
+              {t("upNextCount", { count: upcoming.length })}
             </span>
           )}
         </div>
-        <button onClick={onClose} aria-label="Sembunyikan antrean" className="grid h-7 w-7 place-items-center rounded-full transition hover:bg-white/10">
+        <button onClick={onClose} aria-label={t("hideQueue")} className="grid h-7 w-7 place-items-center rounded-full transition hover:bg-white/10">
           <X size={14} />
         </button>
       </div>
@@ -82,18 +84,18 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
         {empty ? (
           <p className="mt-6 px-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            Belum ada antrean. Putar playlist dari sidebar, lalu lagu-lagu berikutnya akan muncul di sini dan bisa kamu susun ulang.
+            {t("queueEmpty")}
           </p>
         ) : (
           <>
             {current && (
               <>
-                <div className="label-xs px-1">Sedang diputar</div>
+                <div className="label-xs px-1">{t("nowPlaying")}</div>
                 <div ref={currentRef} className="mt-1.5 flex items-center gap-2.5 rounded-[14px] bg-white/10 px-2 py-1.5">
                   <Volume2 size={14} className="shrink-0 animate-pulse" />
                   <Thumb entry={current} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold">{current.title || "Tanpa judul"}</div>
+                    <div className="truncate text-xs font-semibold">{current.title || t("untitled")}</div>
                     <div className="truncate text-[11px]" style={{ color: "var(--text-dim)" }}>
                       {current.artist}
                     </div>
@@ -106,7 +108,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
             )}
 
             <div className="label-xs mt-4 flex items-baseline justify-between px-1">
-              <span>Berikutnya</span>
+              <span>{t("upNext")}</span>
               {upcoming.length > 0 && (
                 <span className="mono normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>
                   {upcomingSec > 0 ? formatTime(upcomingSec) : "-:--"}
@@ -115,14 +117,14 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
             </div>
             <p className="mt-1 px-1 text-[11px] leading-relaxed" style={{ color: "var(--text-dim)" }}>
               {hasCurrent
-                ? "Urutan ini yang akan diputar. Geser baris untuk mengubah urutan, atau buka menu garis tiga untuk naik, turun, dan hapus."
-                : "Belum ada lagu yang diputar dari antrean. Geser baris untuk mengubah urutan, atau buka menu garis tiga untuk naik, turun, dan hapus."}
+                ? t("queueHintPlaying")
+                : t("queueHintIdle")}
             </p>
 
             <div className="mt-2 flex flex-col gap-0.5">
               {upcoming.length === 0 ? (
                 <p className="px-2 py-3 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                  Tidak ada lagu berikutnya. Antrean selesai setelah lagu ini.
+                  {t("queueEndsAfter")}
                 </p>
               ) : (
                 upcoming.map((entry, i) => (
@@ -154,12 +156,12 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                     className={`relative flex cursor-grab items-center gap-2.5 rounded-[14px] px-2 py-1.5 transition hover:bg-white/5 active:cursor-grabbing ${
                       draggedID === entry.id ? "opacity-40" : ""
                     } ${overID === entry.id && draggedID !== entry.id ? "ring-1 ring-white/40" : ""}`}
-                    title="Geser untuk mengubah urutan, klik untuk memutar sekarang"
+                    title={t("queuePlayHint")}
                   >
                     <Thumb entry={entry} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
-                        {entry.title || "Tanpa judul"}
+                        {entry.title || t("untitled")}
                       </div>
                       <div className="truncate text-[11px]" style={{ color: "var(--text-dim)" }}>
                         {entry.artist}
@@ -173,7 +175,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                         e.stopPropagation();
                         setOpenMenuID((v) => (v === entry.id ? null : entry.id));
                       }}
-                      aria-label="Opsi lagu"
+                      aria-label={t("queueOptions")}
                       aria-haspopup="menu"
                       aria-expanded={openMenuID === entry.id}
                       className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition hover:bg-white/15"
@@ -201,7 +203,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                           }`}
                         >
                           <MenuItem
-                            label="Naik"
+                            label={t("queueMoveUp")}
                             disabled={i === 0}
                             onClick={() => {
                               shift(i, -1);
@@ -209,7 +211,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                             }}
                           />
                           <MenuItem
-                            label="Turun"
+                            label={t("queueMoveDown")}
                             disabled={i === upcoming.length - 1}
                             onClick={() => {
                               shift(i, 1);
@@ -218,7 +220,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
                           />
                           <div className="mx-2 my-1 border-t" style={{ borderColor: "var(--border)" }} />
                           <MenuItem
-                            label="Hapus dari antrean"
+                            label={t("queueRemove")}
                             danger
                             onClick={() => {
                               onRemoveEntry(entry.id);
@@ -239,7 +241,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
       {queue.edited && (
         <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
           <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-dim)" }}>
-            Urutan hanya untuk sesi ini, playlist asli tidak berubah.
+            {t("queueResetNote")}
           </p>
           <button
             onClick={onReset}
@@ -247,7 +249,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
             style={{ border: "1px solid var(--border-strong)" }}
           >
             <RotateCcw size={12} />
-            Atur ulang
+            {t("queueReset")}
           </button>
         </div>
       )}

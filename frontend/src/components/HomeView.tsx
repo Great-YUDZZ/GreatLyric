@@ -1,5 +1,6 @@
 import { ExternalLink, Mic2, Music2, Play } from "lucide-react";
 import type { LyricsResult, PlayerState } from "../types";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface HomeViewProps {
   player: PlayerState | null;
@@ -10,6 +11,7 @@ interface HomeViewProps {
 }
 
 export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPause }: HomeViewProps) {
+  const { t } = useLanguage();
   const hasSong = Boolean(player?.title);
   const preview = lyrics?.synced?.slice(0, 4) ?? [];
 
@@ -17,13 +19,12 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
     <div className="grid h-full grid-cols-[minmax(0,1fr)_320px] gap-5">
       <section className="glass flex flex-col justify-between rounded-[28px] p-8">
         <div>
-          <div className="label-xs">Selamat datang</div>
+          <div className="label-xs">{t("welcome")}</div>
           <h1 className="mt-4 max-w-[540px] font-display text-4xl font-extrabold leading-[1.12] tracking-tight">
-            Musik tetap jalan, liriknya tampil besar.
+            {t("heroTitle")}
           </h1>
           <p className="mt-4 max-w-[470px] text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            GreatLyric memutar YouTube Music di jendela tersembunyi, lalu menampilkan lirik yang bergulir
-            mengikuti lagu. Warna halaman ini mengikuti wallpaper desktopmu.
+            {t("heroBody")}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <button
@@ -32,7 +33,7 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}
             >
               <ExternalLink size={15} />
-              Buka YouTube Music
+              {t("openYouTube")}
             </button>
             {hasSong && (
               <button
@@ -41,7 +42,7 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
                 style={{ border: "1px solid var(--border-strong)" }}
               >
                 <Mic2 size={15} />
-                Lihat lirik
+                {t("viewLyrics")}
               </button>
             )}
           </div>
@@ -63,7 +64,7 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
               onClick={onPlayPause}
               className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:opacity-90"
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}
-              aria-label="Play atau pause"
+              aria-label={t("playOrPause")}
             >
               <Play size={16} />
             </button>
@@ -71,14 +72,14 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
         ) : (
           <div className="mt-10 flex items-center gap-3 text-sm" style={{ color: "var(--text-dim)" }}>
             <Music2 size={16} />
-            Belum ada lagu. Buka YouTube Music untuk mulai memutar.
+            {t("noSongStartHint")}
           </div>
         )}
       </section>
 
       <aside className="flex min-h-0 flex-col gap-5">
         <div className="glass rounded-[24px] p-5">
-          <div className="label-xs">Terakhir diputar</div>
+          <div className="label-xs">{t("lastPlayed")}</div>
           {hasSong ? (
             <div className="mt-3 flex items-center gap-3">
               <Cover url={player?.cover} size={44} />
@@ -91,13 +92,13 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
             </div>
           ) : (
             <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>
-              Belum ada lagu yang diputar.
+              {t("noSongPlayed")}
             </p>
           )}
         </div>
 
         <div className="glass flex min-h-0 flex-1 flex-col rounded-[24px] p-5">
-          <div className="label-xs">Cuplikan lirik</div>
+          <div className="label-xs">{t("lyricsPreview")}</div>
           {preview.length > 0 ? (
             <div className="mt-3 space-y-2 overflow-hidden">
               {preview.map((line) => (
@@ -108,7 +109,7 @@ export function HomeView({ player, lyrics, onOpenYouTube, onShowLyrics, onPlayPa
             </div>
           ) : (
             <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>
-              Lirik muncul di sini setelah lagu diputar.
+              {t("lyricsAppearSoon")}
             </p>
           )}
         </div>

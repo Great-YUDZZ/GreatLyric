@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Home, ListMusic, Mic2, Pencil, Plus, Settings, Store, Trash2, UserRound, X } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import { usePlaylists } from "../hooks/usePlaylists";
+import { useLanguage } from "../i18n/LanguageContext";
+import type { DictKey } from "../i18n/locales";
 import type { AccountPlaylist, Playlist } from "../types";
 
 export type View = "home" | "lyrics" | "playlist" | "account" | "settings" | "marketplace";
@@ -13,11 +15,11 @@ interface SidebarProps {
   selectedID?: string | null;
 }
 
-const NAV = [
-  { id: "home" as View, label: "Home", icon: Home },
-  { id: "lyrics" as View, label: "Synced Lyrics", icon: Mic2 },
-  { id: "account" as View, label: "Akun YouTube", icon: UserRound },
-  { id: "marketplace" as View, label: "Pasar Tema", icon: Store },
+const NAV: { id: View; labelKey: DictKey; icon: typeof Home }[] = [
+  { id: "home", labelKey: "navHome", icon: Home },
+  { id: "lyrics", labelKey: "navLyrics", icon: Mic2 },
+  { id: "account", labelKey: "navAccount", icon: UserRound },
+  { id: "marketplace", labelKey: "navMarketplace", icon: Store },
 ];
 
 const inputClass = "w-full rounded-full px-3 py-1.5 text-xs outline-none";
@@ -31,6 +33,7 @@ interface MergedPlaylist {
 }
 
 export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: SidebarProps) {
+  const { t } = useLanguage();
   const { playlists, add, rename, remove } = usePlaylists();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -104,16 +107,16 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
         onClick={() => setAdding((open) => !open)}
       >
         <Plus size={14} />
-        Add playlist
+        {t("addPlaylist")}
       </button>
 
       {adding && (
         <div className="mt-2 flex flex-col gap-2 px-1">
-          <input className={inputClass} style={inputStyle} placeholder="Nama playlist" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className={inputClass} style={inputStyle} placeholder={t("playlistName")} value={name} onChange={(e) => setName(e.target.value)} />
           <input
             className={inputClass}
             style={inputStyle}
-            placeholder="Tempel link YouTube Music"
+            placeholder={t("playlistLink")}
             value={link}
             onChange={(e) => setLink(e.target.value)}
             onKeyDown={(e) => {
@@ -126,7 +129,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
               className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold"
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}
             >
-              <Check size={12} /> Simpan
+              <Check size={12} /> {t("save")}
             </button>
             <button
               onClick={() => {
@@ -135,7 +138,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
               }}
               className="grid h-7 w-7 place-items-center rounded-full"
               style={{ border: "1px solid var(--border)" }}
-              aria-label="Batal"
+              aria-label={t("cancel")}
             >
               <X size={12} />
             </button>
@@ -150,7 +153,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
       )}
 
       <nav className="mt-3 flex flex-col gap-1">
-        {NAV.map(({ id, label, icon: Icon }) => (
+        {NAV.map(({ id, labelKey, icon: Icon }) => (
           <button
             key={id}
             onClick={() => onNavigate(id)}
@@ -159,21 +162,21 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
             }`}
           >
             <Icon size={15} className="opacity-80" />
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </nav>
 
-      <div className="mt-6 px-3 label-xs">Playlists</div>
+      <div className="mt-6 px-3 label-xs">{t("playlists")}</div>
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1 text-sm" style={{ color: "var(--text-muted)" }}>
         {merged.length === 0 && (
           <>
             <div className="flex items-center gap-2 px-2">
               <ListMusic size={14} />
-              Belum ada playlist
+              {t("noPlaylists")}
             </div>
             <p className="px-2 text-xs leading-relaxed" style={{ color: "var(--text-dim)" }}>
-              Tempel link playlist YouTube Music lewat tombol di atas, atau hubungkan akunmu di menu Akun YouTube.
+              {t("noPlaylistsHint")}
             </p>
           </>
         )}
@@ -192,14 +195,14 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
                     if (e.key === "Escape") setEditingID(null);
                   }}
                 />
-                <IconButton label="Simpan" onClick={() => void submitRename(pl.id)}>
+                <IconButton label={t("save")} onClick={() => void submitRename(pl.id)}>
                   <Check size={12} />
                 </IconButton>
               </>
             ) : confirmID === pl.id ? (
               <>
-                <span className="flex-1 truncate px-1 text-xs">Hapus playlist ini?</span>
-                <IconButton label="Hapus" onClick={() => void remove(pl.id).then(() => setConfirmID(null))}>
+                <span className="flex-1 truncate px-1 text-xs">{t("deletePlaylistConfirm")}</span>
+                <IconButton label={t("delete")} onClick={() => void remove(pl.id).then(() => setConfirmID(null))}>
                   <Check size={12} />
                 </IconButton>
                 <IconButton label="Batal" onClick={() => setConfirmID(null)}>
@@ -211,7 +214,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
                 <button
                   onClick={() => onOpenPlaylist(pl)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  title="Buka playlist"
+                  title={t("openPlaylist")}
                 >
                   <PlaylistThumb cover={pl.cover} />
                   <span className={`truncate ${selectedID === pl.id ? "font-semibold" : ""}`} style={selectedID === pl.id ? { color: "var(--text)" } : undefined}>
@@ -221,7 +224,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
                 {pl.manual && (
                   <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
                   <IconButton
-                    label="Ganti nama"
+                    label={t("rename")}
                     onClick={() => {
                       setEditingID(pl.id);
                       setEditName(pl.name);
@@ -247,7 +250,7 @@ export function Sidebar({ view, onNavigate, onOpenPlaylist, selectedID }: Sideba
           style={{ background: "var(--glass-soft)", border: "1px solid var(--border)" }}
         >
           <Settings size={15} />
-          Settings
+          {t("navSettings")}
         </button>
       </div>
     </aside>
