@@ -96,3 +96,28 @@ describe("PlayerClock", () => {
     expect(c.position).toBeCloseTo(27.69, 2);
   });
 });
+
+describe("PlayerClock performance budget (M9)", () => {
+  it("sustains a 3-minute song of snapshots without drift blow-up", () => {
+    const c = new PlayerClock();
+    c.applySnapshot(snap(0, true), 0);
+    // 360 snapshots at 500 ms intervals over 3 minutes, each 0.02s behind the
+    // ideal clock (simulated player jitter). The clock must stay within
+    // 0.5s of the true position the whole time.
+    let now = 0;
+    for (let i = 1; i <= 360; i++) {
+      now += 500;
+      c.advance(0.5);
+      c.applySnapshot(snap(i * 0.5 - 0.02, true), now);
+      expect(Math.abs(c.position - i * 0.5)).toBeLessThan(0.5);
+    }
+  });
+
+  it("does not accumulate error across repeated hard resets", () => {
+    const c = new PlayerClock();
+    for (let round = 0; round < 20; round++) {
+      c.applySnapshot(snap(10, true, `track-${round}::song`), round * 1000);
+      expect(c.position).toBe(10);
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "./useReducedMotion";
 import { Events } from "@wailsio/runtime";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { LyricsResult, PlayerState } from "../types";
@@ -10,6 +11,7 @@ import { PlayerClock } from "../lib/clock";
  * instead of hard-resetting, so the lyrics never jump.
  */
 export function usePlayer() {
+  const reducedMotion = useReducedMotion();
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
@@ -57,7 +59,9 @@ export function usePlayer() {
     };
   }, []);
 
-  // Frame clock: advance while playing, publish to React at 10 Hz.
+  // Frame clock: advance while playing, publish to React at 10 Hz. Under
+  // reduced motion (or when the tab is hidden) the publish rate drops to
+  // 2 Hz so background work stays cheap; the clock itself still advances.
   useEffect(() => {
     let raf = 0;
     let lastFrame = performance.now();
@@ -67,7 +71,8 @@ export function usePlayer() {
       lastFrame = now;
       const clock = clockRef.current;
       clock.advance(dt);
-      if (now - lastUi >= 100) {
+      const interval = reducedMotion || document.hidden ? 500 : 100;
+      if (now - lastUi >= interval) {
         lastUi = now;
         setPositionSec(clock.position);
       }
@@ -75,7 +80,7 @@ export function usePlayer() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [reducedMotion]);
 
   // Load the saved offset whenever the song changes.
   useEffect(() => {
