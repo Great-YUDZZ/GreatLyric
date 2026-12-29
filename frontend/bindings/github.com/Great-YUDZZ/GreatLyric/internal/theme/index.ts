@@ -6,5 +6,7 @@ export type {
     Document,
     InstallRecord,
     Palette,
+    RicsDocument,
+    RicsSummary,
     Summary
 } from "./models.js";

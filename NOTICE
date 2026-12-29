@@ -17,14 +17,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 Third-party components and inspirations
 ---------------------------------------
 
-Better Lyrics
-  GreatLyric takes feature inspiration from the open-source project
-  Better Lyrics (https://github.com/better-lyrics/better-lyrics),
-  also distributed under GPL-3.0. No Better Lyrics code or assets are
-  copied into this repository; ideas such as word-level lyric models,
-  multi-provider lyric fetching, and community theme sharing were
-  reimplemented independently for the Wails desktop architecture.
-  The upstream project retains its own copyright.
+Better Lyrics and Braccato
+  GreatLyric ports Better Lyrics lyric themes (.rics) and adapts selected
+  GPL-3.0 host modules from Better Lyrics
+  (https://github.com/better-lyrics/better-lyrics, pinned commit in
+  third_party/braccato/README.md). The Braccato renderer/compiler packages
+  are consumed at pinned versions under MIT and GPL-3.0-only as documented
+  in third_party/braccato/README.md. Adapted files retain GPL headers and
+  provenance notes; the upstream projects retain their own copyrights.
 
 Wails
   The application is built on Wails v3. Linux cookie persistence uses

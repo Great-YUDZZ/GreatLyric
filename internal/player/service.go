@@ -30,6 +30,7 @@ type Snapshot struct {
 	Queue     QueueSnapshot    `json:"queue"`
 	ThemeDoc  ThemeState       `json:"themeDoc"`
 	Language  string           `json:"language"`
+	RicsID    string           `json:"ricsId"`
 }
 
 // Service is bound to the frontend and also receives YouTube Music callbacks.
@@ -75,6 +76,9 @@ type Service struct {
 	activeThemeID string
 	language      string
 
+	ricsStore    *theme.RicsStore
+	activeRicsID string
+
 	marketHistory    *theme.InstallHistory
 	marketURL        string
 	marketHTTPClient *http.Client
@@ -103,6 +107,9 @@ type Deps struct {
 
 	// MarketplaceIndexURL overrides the community index location (tests).
 	MarketplaceIndexURL string
+
+	// RicsThemes is the user lyric-theme (.rics) store. Nil uses a temp store.
+	RicsThemes *theme.RicsStore
 }
 
 func New(d Deps) *Service {
@@ -128,6 +135,11 @@ func New(d Deps) *Service {
 		s.themes = theme.NewStore("")
 	}
 	s.activeThemeID, s.language = s.themes.LoadState()
+	s.ricsStore = d.RicsThemes
+	if s.ricsStore == nil {
+		s.ricsStore = theme.NewRicsStore("")
+	}
+	s.activeRicsID = s.ricsStore.LoadActive()
 	s.marketURL = d.MarketplaceIndexURL
 	if s.themes.Dir() != "" {
 		s.marketHistory = theme.NewInstallHistory(s.themes.Dir())
@@ -325,7 +337,7 @@ func (s *Service) Snapshot() Snapshot {
 	if s.store != nil {
 		playlists = s.store.List()
 	}
-	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked(), ThemeDoc: s.activeThemeState(), Language: s.GetLanguage()}
+	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked(), ThemeDoc: s.activeThemeState(), Language: s.GetLanguage(), RicsID: s.activeRicsID}
 }
 
 // PlayPause toggles playback.

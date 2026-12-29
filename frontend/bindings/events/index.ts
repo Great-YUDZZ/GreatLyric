@@ -34,6 +34,16 @@ export const PlaylistContents = "playlist:contents";
 export const PlaylistsChanged = "playlists:changed";
 
 /**
+ * Name of the custom event "rics:active".
+ */
+export const RicsActive = "rics:active";
+
+/**
+ * Name of the custom event "rics:list".
+ */
+export const RicsList = "rics:list";
+
+/**
  * Name of the custom event "theme:active".
  */
 export const ThemeActive = "theme:active";

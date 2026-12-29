@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, ExternalLink, FileText, Trash2, Upload } fro
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { PlayerState, ThemeState } from "../types";
 import { ThemeEditor } from "./ThemeEditor";
+import { RicsThemePicker } from "./RicsThemePicker";
 import { useLanguage } from "../i18n/LanguageContext";
 import { LANG_LABELS, type Lang } from "../i18n/locales";
 
@@ -198,6 +199,8 @@ export function SettingsView({ player, themeState }: { player: PlayerState | nul
       </section>
 
       <ThemeEditor active={themeState} />
+
+      <RicsThemePicker />
 
       <section className="mt-8">
         <h2 className="font-display text-sm font-bold">{t("localLrcTitle")}</h2>

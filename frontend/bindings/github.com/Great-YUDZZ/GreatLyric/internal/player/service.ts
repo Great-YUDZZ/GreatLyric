@@ -28,11 +28,26 @@ import * as ytm$0 from "../ytm/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ActivateRicsTheme selects the active lyric theme: "dom" for the built-in
+ * DOM stage, or a .rics theme ID. The choice is persisted.
+ */
+export function ActivateRicsTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(80344969, id);
+}
+
+/**
  * ActivateTheme selects the active custom theme (or "dynamic" for none) and
  * persists the choice.
  */
 export function ActivateTheme(id: string): $CancellablePromise<void> {
     return $Call.ByID(820899180, id);
+}
+
+/**
+ * ActiveRicsTheme returns the persisted active lyric theme ID.
+ */
+export function ActiveRicsTheme(): $CancellablePromise<string> {
+    return $Call.ByID(3348052400);
 }
 
 /**
@@ -68,6 +83,14 @@ export function DeleteLocalLRC(title: string, artist: string, durationSec: numbe
  */
 export function DeletePlaylist(id: string): $CancellablePromise<void> {
     return $Call.ByID(1560097379, id);
+}
+
+/**
+ * DeleteRicsTheme removes a user lyric theme. Deleting the active theme falls
+ * back to the built-in DOM stage ("dom").
+ */
+export function DeleteRicsTheme(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4034289307, id);
 }
 
 /**
@@ -129,6 +152,14 @@ export function GetQueue(): $CancellablePromise<$models.QueueSnapshot> {
 }
 
 /**
+ * GetRicsTheme returns one lyric theme by ID. Builtin entries return
+ * metadata with an empty Source; the frontend bundle carries their text.
+ */
+export function GetRicsTheme(id: string): $CancellablePromise<theme$0.RicsDocument> {
+    return $Call.ByID(4233093162, id);
+}
+
+/**
  * GetSettings returns the saved user settings.
  */
 export function GetSettings(): $CancellablePromise<store$0.Settings> {
@@ -171,6 +202,14 @@ export function ImportLocalLRC(title: string, artist: string, durationSec: numbe
 }
 
 /**
+ * ImportRicsTheme parses and saves a .rics document from raw text. Metadata
+ * is inferred from the file name the user picked.
+ */
+export function ImportRicsTheme(id: string, name: string, author: string, version: string, license: string, source: string): $CancellablePromise<theme$0.RicsDocument> {
+    return $Call.ByID(1278848141, id, name, author, version, license, source);
+}
+
+/**
  * ImportTheme parses and saves a .gltheme document from raw JSON.
  */
 export function ImportTheme(content: string): $CancellablePromise<theme$0.Document> {
@@ -200,6 +239,13 @@ export function ListAccountPlaylists(): $CancellablePromise<google$0.PlaylistSum
  */
 export function ListPlaylists(): $CancellablePromise<store$0.Playlist[] | null> {
     return $Call.ByID(794155121);
+}
+
+/**
+ * ListRicsThemes returns summaries of builtin and user lyric themes (.rics).
+ */
+export function ListRicsThemes(): $CancellablePromise<theme$0.RicsSummary[] | null> {
+    return $Call.ByID(1409171819);
 }
 
 /**
@@ -358,6 +404,13 @@ export function ReorderQueue(entryIDs: string[] | null): $CancellablePromise<voi
  */
 export function ResetQueue(): $CancellablePromise<void> {
     return $Call.ByID(902925672);
+}
+
+/**
+ * SaveRicsTheme persists a user lyric theme.
+ */
+export function SaveRicsTheme(doc: theme$0.RicsDocument): $CancellablePromise<void> {
+    return $Call.ByID(2530213533, doc);
 }
 
 /**

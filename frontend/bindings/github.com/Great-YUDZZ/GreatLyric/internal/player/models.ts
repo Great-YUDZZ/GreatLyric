@@ -60,6 +60,7 @@ export interface Snapshot {
     "queue": QueueSnapshot;
     "themeDoc": ThemeState;
     "language": string;
+    "ricsId": string;
 }
 
 /**

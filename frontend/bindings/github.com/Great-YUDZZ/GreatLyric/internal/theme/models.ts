@@ -59,6 +59,36 @@ export interface Palette {
 }
 
 /**
+ * RicsDocument is an imported Better Lyrics lyric theme (.rics).
+ */
+export interface RicsDocument {
+    "id": string;
+    "name": string;
+    "author"?: string;
+    "version"?: string;
+    "license"?: string;
+    "source": string;
+    "builtin"?: boolean;
+    "readOnly"?: boolean;
+    "updatedAt"?: string;
+}
+
+/**
+ * RicsSummary is the lightweight listing shape sent to the UI.
+ */
+export interface RicsSummary {
+    "id": string;
+    "name": string;
+    "author"?: string;
+    "version"?: string;
+    "license"?: string;
+    "builtin"?: boolean;
+    "readOnly"?: boolean;
+    "updatedAt"?: string;
+    "sha256"?: string;
+}
+
+/**
  * Summary is the lightweight listing shape sent to the UI.
  */
 export interface Summary {

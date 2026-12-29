@@ -41,6 +41,8 @@ export function LyricsView(props: LyricsViewProps) {
           player={player}
           getPosition={getPosition}
           offsetMs={offsetMs}
+          positionSec={positionSec}
+          immersive={immersive}
           onSeek={onSeek}
           onOpenYouTube={onOpenYouTube}
         />
@@ -75,6 +77,8 @@ export function LyricsView(props: LyricsViewProps) {
           player={player}
           getPosition={getPosition}
           offsetMs={offsetMs}
+          positionSec={positionSec}
+          immersive={immersive}
           onSeek={onSeek}
           onOpenYouTube={onOpenYouTube}
         />

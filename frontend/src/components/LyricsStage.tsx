@@ -1,14 +1,20 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, LocateFixed, Mic2, Music2 } from "lucide-react";
 import type { LyricLine, LyricsResult, PlayerState } from "../types";
 import { findActiveLine } from "../lib/activeLine";
 import { useLanguage } from "../i18n/LanguageContext";
+import { useRicsTheme } from "../hooks/useRicsTheme";
+import { useReducedMotion } from "../hooks/useReducedMotion";
+import { toBraccatoLyrics } from "../rics/adapter";
+import { RicsStage } from "../rics/RicsStage";
 
 interface LyricsStageProps {
   lyrics: LyricsResult | null;
   player: PlayerState | null;
   getPosition: () => number;
   offsetMs: number;
+  positionSec?: number;
+  immersive?: boolean;
   onSeek: (sec: number) => void;
   onOpenYouTube: () => void;
 }
@@ -16,8 +22,17 @@ interface LyricsStageProps {
 const ANCHOR = 0.44;
 const GAP_FOR_INSTRUMENTAL = 8;
 
-export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onOpenYouTube }: LyricsStageProps) {
+export function LyricsStage({ lyrics, player, getPosition, offsetMs, positionSec = 0, immersive = false, onSeek, onOpenYouTube }: LyricsStageProps) {
   const { t } = useLanguage();
+  const reducedMotion = useReducedMotion();
+  const { activeID: ricsID, source: ricsSource, isDom } = useRicsTheme();
+  const [ricsUnavailable, setRicsUnavailable] = useState(false);
+  const braccatoLyrics = useMemo(() => toBraccatoLyrics(lyrics, offsetMs / 1000), [lyrics, offsetMs]);
+  useEffect(() => { setRicsUnavailable(false); }, [ricsID, ricsSource]);
+  const songKey = useMemo(
+    () => [player?.videoId || "", player?.artist || "", player?.title || ""].join("|"),
+    [player?.videoId, player?.artist, player?.title],
+  );
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const animRef = useRef<number | null>(null);
@@ -173,6 +188,39 @@ export function LyricsStage({ lyrics, player, getPosition, offsetMs, onSeek, onO
       <div className="flex h-full flex-col">
         <StageLabel />
         <PlainLyrics text={lyrics.plain} />
+      </div>
+    );
+  }
+
+  if (!isDom && ricsSource && !ricsUnavailable && lyrics.synced?.length) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <StageLabel />
+        <div className="relative mt-4 min-h-0 flex-1">
+          <RicsStage
+            source={ricsSource}
+            lyrics={braccatoLyrics}
+            songKey={songKey}
+            positionSec={positionSec}
+            playing={Boolean(player.playing)}
+            pausedPositionSec={getPosition()}
+            offsetSec={offsetMs / 1000}
+            immersive={immersive}
+            reducedMotion={reducedMotion}
+            onSeek={onSeek}
+            onUnavailable={() => setRicsUnavailable(true)}
+            onUserScroll={() => setFollowing(false)}
+          />
+          {!following && (
+            <button
+              onClick={() => setFollowing(true)}
+              className="glass-strong absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
+            >
+              <LocateFixed size={13} />
+              {t("syncToLyric")}
+            </button>
+          )}
+        </div>
       </div>
     );
   }
