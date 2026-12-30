@@ -17,10 +17,9 @@ function isInstrumentalText(text: string): boolean {
 /**
  * Adapt GreatLyric's line model to Braccato's Lyric[] model.
  *
- * - Lines with non-estimated word timings become richsync parts.
- * - Estimated word timings are reduced to line-synced parts, because treating
- *   estimates as word-accurate would recreate the lyric sweep problem the DOM
- *   renderer deliberately removed.
+ * - Lines with usable word timings become richsync parts, including timings
+ *   estimated from the line interval. Braccato needs those parts for its
+ *   word/letter animation; the DOM fallback deliberately does not sweep them.
  * - Backing lines become background parts, preserving group 0.
  * - Singer is mapped to Braccato's agent string when present.
  * - offsetSec shifts every timestamp once, so Braccato ticks must use raw
@@ -40,7 +39,7 @@ export function toBraccatoLyrics(result: LyricsResult | null | undefined, offset
     const words = (line.words ?? []).filter((w) => w.text.trim() !== "");
     const hasUsableWords = words.length > 0 && words.every((w) => Number.isFinite(w.startSec) && Number.isFinite(w.endSec));
     const parts: LyricPart[] | undefined =
-      hasUsableWords && !line.wordsEstimated
+      hasUsableWords
         ? words.map((word) => {
             const wordStart = shiftedMs(word.startSec, offsetSec);
             const wordEnd = Math.max(wordStart, shiftedMs(word.endSec, offsetSec));

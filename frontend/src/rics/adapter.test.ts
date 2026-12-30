@@ -31,7 +31,7 @@ describe("toBraccatoLyrics", () => {
     expect(isRichSync(lyrics)).toBe(true);
   });
 
-  it("does not promote estimated word timings to richsync", () => {
+  it("forwards estimated word timings so Braccato can animate them", () => {
     const lyrics = toBraccatoLyrics(
       result([
         {
@@ -39,13 +39,19 @@ describe("toBraccatoLyrics", () => {
           endSec: 4,
           text: "estimasi kata",
           wordsEstimated: true,
-          words: [{ text: "estimasi", startSec: 1, endSec: 2 }],
+          words: [
+            { text: "estimasi ", startSec: 1, endSec: 2 },
+            { text: "kata", startSec: 2, endSec: 4 },
+          ],
         },
       ]),
     );
 
-    expect(lyrics[0].parts).toBeUndefined();
-    expect(isRichSync(lyrics)).toBe(false);
+    expect(lyrics[0].parts).toHaveLength(2);
+    expect(lyrics[0].parts?.[0].startTimeMs).toBe(0);
+    expect(lyrics[0].parts?.[0].durationMs).toBe(1000);
+    expect(lyrics[0].parts?.[1].startTimeMs).toBe(1000);
+    expect(isRichSync(lyrics)).toBe(true);
   });
 
   it("maps backing lines and instrumental markers", () => {
