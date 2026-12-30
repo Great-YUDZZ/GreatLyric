@@ -95,8 +95,13 @@ type Controller struct {
 	lastMsgAt       time.Time
 	lastProbeNudge  time.Time
 	lastAutoplayTry time.Time
-	allowClose      atomic.Bool
-	pendingPlaylist string
+	// autoplayFromVideoID is the track that was sounding when the
+	// autoplay intent was armed. The assurance must only retry play
+	// for a different (new) track; retrying the old track during the
+	// pause-before-load settle restarts it and wedges the load.
+	autoplayFromVideoID string
+	allowClose          atomic.Bool
+	pendingPlaylist     string
 
 	onState    func(State)
 	onPlaylist func(PlaylistContents)
@@ -244,6 +249,7 @@ func (c *Controller) recreateWindow(target string) {
 	c.lastProbeNudge = time.Time{}
 	c.wedgeStrikes = 0
 	c.pendingAutoplay = true
+	c.autoplayFromVideoID = ""
 	c.mu.Unlock()
 
 	log.Printf("ytm: watchdog recreating hidden window for %q", target)
@@ -361,7 +367,7 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 			callbackNavigated := c.navGeneration != genBefore || c.pendingTarget != "" || c.currentURL != urlBefore
 			var loadURL string
 			if !callbackNavigated {
-				c.pendingAutoplay = true
+				c.armAutoplayLocked()
 				loadURL = c.requestLoadLocked(watch)
 			}
 			c.mu.Unlock()
@@ -383,23 +389,11 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 	// YouTube Music frequently pauses a just-loaded/autoplayed track a
 	// few seconds in (position still 0), which neither the JS timer
 	// (already satisfied) nor a full reload recovers from. While an
-	// autoplay intent is armed and playback has not sustained yet,
+	// autoplay intent is armed and the NEW track has not sustained yet,
 	// retry play from here based on real probe snapshots. A manual
 	// play/pause disarms this (SetPlaying clears pendingAutoplay).
-	autoplayRetry := false
-	var retryGen uint64
-	if c.pendingAutoplay && st.VideoID != "" {
-		switch {
-		case st.Playing && st.PositionSec > 0.5:
-			c.pendingAutoplay = false
-		case now.Sub(c.lastNavAt) > 25*time.Second:
-			c.pendingAutoplay = false
-		case !st.Playing && st.DurationSec > 0 && now.Sub(c.lastAutoplayTry) > 2*time.Second:
-			c.lastAutoplayTry = now
-			autoplayRetry = true
-			retryGen = c.navGeneration
-		}
-	}
+	autoplayRetry := c.autoplayRetryLocked(st, now)
+	retryGen := c.navGeneration
 	c.mu.Unlock()
 	if autoplayRetry {
 		log.Printf("ytm: autoplay assurance retry for %q", st.VideoID)
@@ -450,6 +444,7 @@ func (c *Controller) SetPlayingFromSnapshot() {
 	c.mu.Lock()
 	wasPlaying := c.last.Playing
 	c.pendingAutoplay = false
+	c.autoplayFromVideoID = ""
 	c.navGeneration++
 	generation := c.navGeneration
 	c.mu.Unlock()
@@ -463,6 +458,7 @@ func (c *Controller) SetPlayingFromSnapshot() {
 func (c *Controller) SetPlaying(want bool) {
 	c.mu.Lock()
 	c.pendingAutoplay = false
+	c.autoplayFromVideoID = ""
 	c.navGeneration++
 	generation := c.navGeneration
 	c.mu.Unlock()
@@ -590,11 +586,43 @@ func (c *Controller) finishLoadLocked() string {
 	return target
 }
 
-// loadAfterPause pauses current playback, waits briefly for the media
-// pipeline to tear down, then loads target. Navigating with load_uri
-// while media is actively playing repeatedly wedged WebKitGTK page loads
-// in the hidden window (load never finishes, probe dies, controls dead);
-// navigations from a paused state load reliably.
+// armAutoplayLocked arms the autoplay assurance for a navigation away
+// from the currently sounding track. Caller holds mu.
+func (c *Controller) armAutoplayLocked() {
+	c.pendingAutoplay = true
+	c.autoplayFromVideoID = c.last.VideoID
+	c.lastAutoplayTry = time.Time{}
+}
+
+// autoplayRetryLocked decides whether the assurance should retry play
+// for this probe snapshot. It only fires for the NEW track (different
+// from the one sounding when the intent was armed): retrying the old
+// track during the pause-before-load settle would restart it and wedge
+// the load. Playback sustained past 0.5s disarms; the intent expires
+// after 25s. Caller holds mu.
+func (c *Controller) autoplayRetryLocked(st State, now time.Time) bool {
+	if !c.pendingAutoplay || st.VideoID == "" || st.VideoID == c.autoplayFromVideoID {
+		return false
+	}
+	switch {
+	case st.Playing && st.PositionSec > 0.5:
+		c.pendingAutoplay = false
+		return false
+	case now.Sub(c.lastNavAt) > 25*time.Second:
+		c.pendingAutoplay = false
+		return false
+	case !st.Playing && st.DurationSec > 0 && now.Sub(c.lastAutoplayTry) > 2*time.Second:
+		c.lastAutoplayTry = now
+		return true
+	}
+	return false
+}
+
+// loadAfterPause pauses current playback, waits until the probe confirms
+// the pause (bounded), then loads target. Navigating with load_uri while
+// media is actively playing repeatedly wedged WebKitGTK page loads in
+// the hidden window (load never finishes, probe dies, controls dead);
+// navigations from a confirmed pause load reliably and quickly.
 func (c *Controller) loadAfterPause(target string) {
 	c.mu.Lock()
 	gen := c.navGeneration
@@ -604,7 +632,17 @@ func (c *Controller) loadAfterPause(target string) {
 		return
 	}
 	c.exec(setPlayingJS(false, gen))
-	time.Sleep(1500 * time.Millisecond)
+	deadline := time.Now().Add(1200 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+		c.mu.Lock()
+		playing := c.last.Playing
+		silentFor := time.Since(c.lastMsgAt)
+		c.mu.Unlock()
+		if !playing || silentFor > 3*time.Second {
+			break
+		}
+	}
 	c.mu.Lock()
 	stillWin := c.win
 	c.mu.Unlock()
@@ -631,7 +669,7 @@ func (c *Controller) watchdog() {
 		now := time.Now()
 		c.mu.Lock()
 		if c.loading {
-			if now.Sub(c.loadingSince) > 10*time.Second {
+			if now.Sub(c.loadingSince) > 7*time.Second {
 				c.wedgeStrikes++
 				strikes := c.wedgeStrikes
 				target := c.pendingTarget
@@ -711,7 +749,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 		return nil
 	}
 	c.pendingPlaylist = id
-	c.pendingAutoplay = true
+	c.armAutoplayLocked()
 	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
 	log.Printf("ytm: play playlist %q navigate=%v", id, loadURL != "")
@@ -728,7 +766,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 			return
 		}
 		c.pendingPlaylist = ""
-		c.pendingAutoplay = true
+		c.armAutoplayLocked()
 		loadURL := c.requestLoadLocked(watch)
 		c.mu.Unlock()
 		if loadURL != "" {
@@ -763,8 +801,7 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	}
 	c.mu.Lock()
 	c.pendingPlaylist = ""
-	c.pendingAutoplay = true
-	c.lastAutoplayTry = time.Time{}
+	c.armAutoplayLocked()
 	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
 	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loadURL != "")
@@ -792,7 +829,7 @@ func (c *Controller) PlayPlaylistDirect(id string) error {
 	target := "https://music.youtube.com/watch?list=" + url.QueryEscape(id)
 	c.mu.Lock()
 	c.pendingPlaylist = ""
-	c.pendingAutoplay = true
+	c.armAutoplayLocked()
 	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
 	log.Printf("ytm: play playlist direct %q navigate=%v", id, loadURL != "")

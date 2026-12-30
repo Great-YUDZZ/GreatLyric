@@ -104,6 +104,45 @@ func TestRequestLoadCoalescesWhileLoading(t *testing.T) {
 	}
 }
 
+func TestAutoplayRetryTargetsNewTrackOnly(t *testing.T) {
+	c := New()
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last = State{VideoID: "aaaaaaaaaaa", Playing: true, DurationSec: 100}
+	c.lastNavAt = now
+	c.armAutoplayLocked()
+
+	// Old track ticks (e.g. during the pause-before-load settle) must
+	// never be retried: restarting it wedges the pending load.
+	old := State{VideoID: "aaaaaaaaaaa", Playing: false, DurationSec: 100}
+	if c.autoplayRetryLocked(old, now) {
+		t.Fatal("assurance must not retry the old track")
+	}
+	// New track arrived but is paused at 0: retry once, then throttle.
+	newTrack := State{VideoID: "bbbbbbbbbbb", Playing: false, DurationSec: 120}
+	if !c.autoplayRetryLocked(newTrack, now) {
+		t.Fatal("assurance should retry the new paused track")
+	}
+	if c.autoplayRetryLocked(newTrack, now.Add(time.Second)) {
+		t.Fatal("assurance retry must throttle to 2s")
+	}
+	if !c.autoplayRetryLocked(newTrack, now.Add(3*time.Second)) {
+		t.Fatal("assurance should retry again after throttle window")
+	}
+	// Sustained playback disarms.
+	playing := State{VideoID: "bbbbbbbbbbb", Playing: true, PositionSec: 1.2, DurationSec: 120}
+	if c.autoplayRetryLocked(playing, now.Add(4*time.Second)) {
+		t.Fatal("sustained playback must not retry")
+	}
+	if c.pendingAutoplay {
+		t.Fatal("pendingAutoplay must clear once playback sustains")
+	}
+	if c.autoplayRetryLocked(newTrack, now.Add(10*time.Second)) {
+		t.Fatal("disarmed assurance must stay quiet")
+	}
+}
+
 func TestRecreateWindowPreparesFreshState(t *testing.T) {
 	c := New()
 	c.mu.Lock()
