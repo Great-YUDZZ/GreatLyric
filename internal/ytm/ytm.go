@@ -94,6 +94,7 @@ type Controller struct {
 	last            State
 	lastMsgAt       time.Time
 	lastProbeNudge  time.Time
+	lastAutoplayTry time.Time
 	allowClose      atomic.Bool
 	pendingPlaylist string
 
@@ -198,14 +199,12 @@ func (c *Controller) Start(app *application.App) {
 		navigated := c.navigated
 		autoplay := c.pendingAutoplay
 		generation := c.navGeneration
-		c.pendingAutoplay = false
+		// pendingAutoplay stays armed until playback is sustained
+		// (cleared by the Go-level assurance in HandleRaw or by a
+		// manual play/pause); the JS timer below is only the first
+		// attempt, YouTube Music likes to pause shortly after it.
 		c.wedgeStrikes = 0
 		next := c.finishLoadLocked()
-		if next != "" {
-			// A coalesced navigation follows this page; arm autoplay
-			// for it (consumed by its own load-finished handler).
-			c.pendingAutoplay = true
-		}
 		c.mu.Unlock()
 		if !navigated {
 			return
@@ -218,7 +217,7 @@ func (c *Controller) Start(app *application.App) {
 		}
 		if next != "" {
 			log.Printf("ytm: applying coalesced navigation %q", next)
-			win.SetURL(next)
+			go c.loadAfterPause(next)
 		}
 	})
 	if startWatchdog {
@@ -367,7 +366,7 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 			}
 			c.mu.Unlock()
 			if loadURL != "" {
-				c.win.SetURL(loadURL)
+				go c.loadAfterPause(loadURL)
 			}
 		}
 		return
@@ -375,11 +374,37 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 	if st.Kind == "seeked" {
 		log.Printf("ytm: seeked actual=%.2f playing=%v", st.PositionSec, st.Playing)
 	}
+	now := time.Now()
 	c.mu.Lock()
 	c.last = st
-	c.lastMsgAt = time.Now()
+	c.lastMsgAt = now
 	cb := c.onState
+	// Go-level autoplay assurance: after a navigation we expect sound.
+	// YouTube Music frequently pauses a just-loaded/autoplayed track a
+	// few seconds in (position still 0), which neither the JS timer
+	// (already satisfied) nor a full reload recovers from. While an
+	// autoplay intent is armed and playback has not sustained yet,
+	// retry play from here based on real probe snapshots. A manual
+	// play/pause disarms this (SetPlaying clears pendingAutoplay).
+	autoplayRetry := false
+	var retryGen uint64
+	if c.pendingAutoplay && st.VideoID != "" {
+		switch {
+		case st.Playing && st.PositionSec > 0.5:
+			c.pendingAutoplay = false
+		case now.Sub(c.lastNavAt) > 25*time.Second:
+			c.pendingAutoplay = false
+		case !st.Playing && st.DurationSec > 0 && now.Sub(c.lastAutoplayTry) > 2*time.Second:
+			c.lastAutoplayTry = now
+			autoplayRetry = true
+			retryGen = c.navGeneration
+		}
+	}
 	c.mu.Unlock()
+	if autoplayRetry {
+		log.Printf("ytm: autoplay assurance retry for %q", st.VideoID)
+		c.exec(setPlayingJS(true, retryGen))
+	}
 	if cb != nil {
 		cb(st)
 	}
@@ -565,6 +590,61 @@ func (c *Controller) finishLoadLocked() string {
 	return target
 }
 
+// loadAfterPause pauses current playback, waits briefly for the media
+// pipeline to tear down, then loads target. Navigating with load_uri
+// while media is actively playing repeatedly wedged WebKitGTK page loads
+// in the hidden window (load never finishes, probe dies, controls dead);
+// navigations from a paused state load reliably.
+func (c *Controller) loadAfterPause(target string) {
+	c.mu.Lock()
+	gen := c.navGeneration
+	win := c.win
+	c.mu.Unlock()
+	if win == nil {
+		return
+	}
+	c.exec(setPlayingJS(false, gen))
+	time.Sleep(350 * time.Millisecond)
+	c.mu.Lock()
+	stillWin := c.win
+	c.mu.Unlock()
+	if stillWin != nil {
+		stillWin.SetURL(target)
+	}
+}
+
+// inPageNavigateJS switches tracks inside the loaded YouTube Music page:
+// pause, click the target's anchor when present (SPA navigation, no page
+// load, probe interval survives), otherwise fall back to a paused
+// location load. A delayed check catches a click that did not switch.
+func inPageNavigateJS(videoID, targetURL string) string {
+	return fmt.Sprintf(`(function(){
+  var vid=%q, full=%q;
+  try{var v=document.querySelector('video'); if(v){v.pause();}}catch(e){}
+  var found=false;
+  try{
+    var anchors=document.querySelectorAll('a[href*="watch?v="]');
+    for(var i=0;i<anchors.length;i++){
+      try{
+        var u=new URL(anchors[i].href, location.href);
+        if(u.searchParams.get('v')===vid){anchors[i].click(); found=true; break;}
+      }catch(e){}
+    }
+  }catch(e){}
+  if(!found){
+    setTimeout(function(){try{location.href=full;}catch(e){}},350);
+    return;
+  }
+  setTimeout(function(){
+    try{
+      var cur=''; try{cur=new URL(location.href).searchParams.get('v')||'';}catch(e){}
+      var vd=''; try{var mp=document.querySelector('#movie_player'); if(mp&&mp.getVideoData){vd=(mp.getVideoData()||{}).video_id||'';}}catch(e){}
+      if(cur!==vid && vd!==vid){try{location.href=full;}catch(e){}}
+    }catch(e){}
+  },2500);
+})()`, videoID, targetURL)
+}
+
 // watchdog recovers a hidden page whose load never finishes or whose probe
 // goes silent (both observed after rapid skip/shuffle clicks wedged
 // WebKitGTK loads). Recovery escalates: a wedged load is first
@@ -668,7 +748,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 	c.mu.Unlock()
 	log.Printf("ytm: play playlist %q navigate=%v", id, loadURL != "")
 	if loadURL != "" {
-		c.win.SetURL(loadURL)
+		c.loadAfterPause(loadURL)
 	}
 
 	go func(id string) {
@@ -684,13 +764,19 @@ func (c *Controller) PlayPlaylist(id string) error {
 		loadURL := c.requestLoadLocked(watch)
 		c.mu.Unlock()
 		if loadURL != "" {
-			c.win.SetURL(loadURL)
+			c.loadAfterPause(loadURL)
 		}
 	}(id)
 	return nil
 }
 
-// PlayVideo plays one video, optionally inside a playlist.
+// PlayVideo plays one video, optionally inside a playlist. When no load
+// is in flight it navigates inside the loaded page (anchor click, SPA
+// style) instead of reloading the whole webview: full loads via SetURL
+// while media is playing routinely wedge in WebKitGTK, while in-page
+// track switches keep the probe and player alive. The in-page script
+// falls back to a paused full load when the target has no anchor in the
+// DOM. While a load is in flight, the request coalesces onto it.
 func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	if !videoIDPattern.MatchString(videoID) {
 		return fmt.Errorf("invalid video id")
@@ -708,12 +794,24 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	c.mu.Lock()
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
-	loadURL := c.requestLoadLocked(target)
-	c.mu.Unlock()
-	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loadURL != "")
-	if loadURL != "" {
-		c.win.SetURL(loadURL)
+	c.lastAutoplayTry = time.Time{}
+	if c.loading {
+		loadURL := c.requestLoadLocked(target)
+		c.mu.Unlock()
+		log.Printf("ytm: play video %q list %q navigate=%v (coalesced-load)", videoID, playlistID, loadURL != "")
+		if loadURL != "" {
+			c.loadAfterPause(loadURL)
+		}
+		return nil
 	}
+	// Record intent without starting a load: the in-page script switches
+	// the track (or falls back to a paused location load). The probe
+	// keeps ticking either way, and the Go-level autoplay assurance
+	// retries play until playback sustains.
+	c.navigateLocked(target)
+	c.mu.Unlock()
+	log.Printf("ytm: play video %q list %q in-page", videoID, playlistID)
+	c.exec(inPageNavigateJS(videoID, target))
 	return nil
 }
 
@@ -733,7 +831,7 @@ func (c *Controller) PlayPlaylistDirect(id string) error {
 	c.mu.Unlock()
 	log.Printf("ytm: play playlist direct %q navigate=%v", id, loadURL != "")
 	if loadURL != "" {
-		c.win.SetURL(loadURL)
+		c.loadAfterPause(loadURL)
 	}
 	return nil
 }
@@ -846,12 +944,19 @@ func autoplayJS(generation uint64) string {
     tries++;
     var v = document.querySelector('video');
     if (!v) {
-      if (tries > 40) { clearInterval(timer); }
+      if (tries > 60) { clearInterval(timer); }
       return;
     }
     if (!v.paused) {
-      stable++;
-      if (stable >= 3) { clearInterval(timer); }
+      // Only count as stable once playback actually advances: tracks
+      // repeatedly report playing=true for a moment at position 0 and
+      // then get paused by YouTube Music a few seconds in.
+      if (v.currentTime > 0.3) {
+        stable++;
+        if (stable >= 4) { clearInterval(timer); }
+      } else {
+        stable = 0;
+      }
       return;
     }
     stable = 0;
@@ -873,7 +978,7 @@ func autoplayJS(generation uint64) string {
         }
       }
     }
-    if (tries > 40) { clearInterval(timer); }
+    if (tries > 60) { clearInterval(timer); }
   }, 500);
   window.__greatlyricAutoplayTimer = timer;
 })();`, generation)
