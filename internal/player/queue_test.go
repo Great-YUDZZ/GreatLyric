@@ -300,6 +300,40 @@ func TestQueueTrackChangeConfirmsExpectedAndDeactivatesOutside(t *testing.T) {
 	}
 }
 
+func TestQueueResyncsWhenNavigationNeverLands(t *testing.T) {
+	s := newQueueService()
+	s.mu.Lock()
+	s.queueIndex = 1 // optimistic: next was pressed, expecting B
+	s.expectedEntryID = s.queueEntries[1].ID
+	s.mu.Unlock()
+
+	// The old track A is still audibly playing well past its start:
+	// the navigation silently failed, so the queue must resync to A.
+	st := ytm.State{VideoID: "aaaaaaaaaaa", Playing: true, PositionSec: 42}
+	s.onTrackChanged(st, st)
+	snap := s.GetQueue()
+	if snap.CurrentIndex != 0 {
+		t.Fatalf("expected resync to sounding A at index 0, got %+v", snap)
+	}
+	s.mu.Lock()
+	if s.expectedEntryID != "" {
+		t.Fatal("expected entry must be cleared after resync")
+	}
+	s.mu.Unlock()
+
+	// While the old track is still at its very start, do not revert:
+	// a button navigation may still be landing.
+	s.mu.Lock()
+	s.queueIndex = 1
+	s.expectedEntryID = s.queueEntries[1].ID
+	s.mu.Unlock()
+	early := ytm.State{VideoID: "aaaaaaaaaaa", Playing: true, PositionSec: 1}
+	s.onTrackChanged(early, early)
+	if got := s.GetQueue(); got.CurrentIndex != 1 {
+		t.Fatalf("early ticks must not revert, got index %d", got.CurrentIndex)
+	}
+}
+
 func TestMergePlaylistContentsKeepsCompleteFields(t *testing.T) {
 	old := queueContents()
 	next := queueContents()

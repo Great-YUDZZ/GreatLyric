@@ -1,7 +1,6 @@
 package ytm
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -102,15 +101,6 @@ func TestRequestLoadCoalescesWhileLoading(t *testing.T) {
 	c.lastNavAt = time.Now().Add(-10 * time.Second)
 	if got := c.requestLoadLocked(b); got != b {
 		t.Fatalf("settled duplicate = %q, want load", got)
-	}
-}
-
-func TestInPageNavigateJS(t *testing.T) {
-	js := inPageNavigateJS("dAbPXYjpODg", "https://music.youtube.com/watch?v=dAbPXYjpODg&list=PLtest123")
-	for _, want := range []string{"dAbPXYjpODg", "watch?v=dAbPXYjpODg&list=PLtest123", "location.href", "v.pause()"} {
-		if !strings.Contains(js, want) {
-			t.Fatalf("inPageNavigateJS missing %q:\n%s", want, js)
-		}
 	}
 }
 

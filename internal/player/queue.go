@@ -512,6 +512,16 @@ func (s *Service) RefreshPlaylist(id string) error {
 
 // playAdjacentInQueue navigates to the entry before or after the current one
 // in the edited order. It reports false when the queue cannot drive playback.
+//
+// Fast path: when the session order is still the playlist's original order,
+// the adjacent entry is exactly YouTube Music's own next/previous, so the
+// player's buttons switch tracks in-page with no page load at all — the
+// reliable path (full loads while media plays intermittently wedge the
+// hidden webview, which is why skip sometimes worked and sometimes froze
+// playback). Edited/shuffled orders cannot use the buttons (YouTube would
+// advance in its own order), so they fall back to a paused load via
+// navigateToEntry. A failed button navigation is reconciled by
+// onTrackChanged reverting the optimistic index to the sounding track.
 func (s *Service) playAdjacentInQueue(delta int) bool {
 	s.mu.Lock()
 	if !s.queueActive || s.queueIndex < 0 {
@@ -526,7 +536,30 @@ func (s *Service) playAdjacentInQueue(delta int) bool {
 	prevIndex, prevExpected := s.queueIndex, s.expectedEntryID
 	entry := s.playQueueEntryLocked(target)
 	playlistID := s.queuePlaylistID
+	useButton := !s.queueEditedLocked()
 	s.mu.Unlock()
+
+	if useButton {
+		if s.ytm == nil || !s.ytm.Ready() {
+			s.mu.Lock()
+			if s.expectedEntryID == entry.ID {
+				s.expectedEntryID = prevExpected
+				s.queueIndex = prevIndex
+			}
+			s.mu.Unlock()
+			return false
+		}
+		if delta > 0 {
+			s.ytm.Next()
+		} else {
+			s.ytm.Previous()
+		}
+		s.mu.Lock()
+		snap := s.queueSnapshotLocked()
+		s.mu.Unlock()
+		s.emitQueue(snap)
+		return true
+	}
 
 	if err := s.navigateToEntry(entry, playlistID, prevIndex, prevExpected); err != nil {
 		log.Printf("queue: navigate next/prev failed: %v", err)
@@ -544,7 +577,32 @@ func (s *Service) playAdjacentInQueue(delta int) bool {
 // naturally, sync when the user skips inside YouTube, and deactivate when
 // playback leaves the queue entirely.
 func (s *Service) onTrackChanged(prev, st ytm.State) {
-	if st.VideoID == "" || prev.VideoID == st.VideoID {
+	if st.VideoID != "" && prev.VideoID == st.VideoID {
+		// Same track still sounding. If we expected a navigation to a
+		// different entry and the old track is audibly continuing well
+		// past its start, the navigation silently failed (button click
+		// missed, load wedged): revert the optimistic queue position
+		// to the track that is actually playing instead of leaving
+		// the panel pointing at a song that is not sounding.
+		s.mu.Lock()
+		if s.queueActive && s.expectedEntryID != "" && st.Playing && st.PositionSec > 3 {
+			if idx := s.findQueueEntryLocked(s.expectedEntryID); idx >= 0 && s.queueEntries[idx].VideoID != st.VideoID {
+				expectedVideo := s.queueEntries[idx].VideoID
+				s.expectedEntryID = ""
+				if actual := s.findQueueByVideoLocked(st.VideoID, -1); actual >= 0 {
+					s.queueIndex = actual
+				}
+				snap := s.queueSnapshotLocked()
+				s.mu.Unlock()
+				log.Printf("queue: navigation to %q never landed, resynced to sounding %q", expectedVideo, st.VideoID)
+				s.emitQueue(snap)
+				return
+			}
+		}
+		s.mu.Unlock()
+		return
+	}
+	if st.VideoID == "" {
 		return
 	}
 

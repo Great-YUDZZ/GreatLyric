@@ -604,45 +604,13 @@ func (c *Controller) loadAfterPause(target string) {
 		return
 	}
 	c.exec(setPlayingJS(false, gen))
-	time.Sleep(350 * time.Millisecond)
+	time.Sleep(1500 * time.Millisecond)
 	c.mu.Lock()
 	stillWin := c.win
 	c.mu.Unlock()
 	if stillWin != nil {
 		stillWin.SetURL(target)
 	}
-}
-
-// inPageNavigateJS switches tracks inside the loaded YouTube Music page:
-// pause, click the target's anchor when present (SPA navigation, no page
-// load, probe interval survives), otherwise fall back to a paused
-// location load. A delayed check catches a click that did not switch.
-func inPageNavigateJS(videoID, targetURL string) string {
-	return fmt.Sprintf(`(function(){
-  var vid=%q, full=%q;
-  try{var v=document.querySelector('video'); if(v){v.pause();}}catch(e){}
-  var found=false;
-  try{
-    var anchors=document.querySelectorAll('a[href*="watch?v="]');
-    for(var i=0;i<anchors.length;i++){
-      try{
-        var u=new URL(anchors[i].href, location.href);
-        if(u.searchParams.get('v')===vid){anchors[i].click(); found=true; break;}
-      }catch(e){}
-    }
-  }catch(e){}
-  if(!found){
-    setTimeout(function(){try{location.href=full;}catch(e){}},350);
-    return;
-  }
-  setTimeout(function(){
-    try{
-      var cur=''; try{cur=new URL(location.href).searchParams.get('v')||'';}catch(e){}
-      var vd=''; try{var mp=document.querySelector('#movie_player'); if(mp&&mp.getVideoData){vd=(mp.getVideoData()||{}).video_id||'';}}catch(e){}
-      if(cur!==vid && vd!==vid){try{location.href=full;}catch(e){}}
-    }catch(e){}
-  },2500);
-})()`, videoID, targetURL)
 }
 
 // watchdog recovers a hidden page whose load never finishes or whose probe
@@ -770,13 +738,15 @@ func (c *Controller) PlayPlaylist(id string) error {
 	return nil
 }
 
-// PlayVideo plays one video, optionally inside a playlist. When no load
-// is in flight it navigates inside the loaded page (anchor click, SPA
-// style) instead of reloading the whole webview: full loads via SetURL
-// while media is playing routinely wedge in WebKitGTK, while in-page
-// track switches keep the probe and player alive. The in-page script
-// falls back to a paused full load when the target has no anchor in the
-// DOM. While a load is in flight, the request coalesces onto it.
+// PlayVideo plays one video, optionally inside a playlist. Track
+// switches that cannot use the player's own next/prev buttons (see the
+// service's queue fast path) go through a full load, always via
+// loadAfterPause: loads started while media is actively playing wedge
+// in WebKitGTK (the load never finishes and the probe dies), while
+// loads from a settled pause complete reliably. Synthetic anchor clicks
+// were tried as an in-page alternative, but WebKitGTK turns them into
+// full document loads anyway — with none of the pause settle — so they
+// wedge exactly like an unpaused SetURL.
 func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	if !videoIDPattern.MatchString(videoID) {
 		return fmt.Errorf("invalid video id")
@@ -795,24 +765,20 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
 	c.lastAutoplayTry = time.Time{}
-	if c.loading {
-		loadURL := c.requestLoadLocked(target)
-		c.mu.Unlock()
-		log.Printf("ytm: play video %q list %q navigate=%v (coalesced-load)", videoID, playlistID, loadURL != "")
-		if loadURL != "" {
-			c.loadAfterPause(loadURL)
-		}
-		return nil
-	}
-	// Record intent without starting a load: the in-page script switches
-	// the track (or falls back to a paused location load). The probe
-	// keeps ticking either way, and the Go-level autoplay assurance
-	// retries play until playback sustains.
-	c.navigateLocked(target)
+	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
-	log.Printf("ytm: play video %q list %q in-page", videoID, playlistID)
-	c.exec(inPageNavigateJS(videoID, target))
+	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loadURL != "")
+	if loadURL != "" {
+		c.loadAfterPause(loadURL)
+	}
 	return nil
+}
+
+// Ready reports whether the hidden window exists.
+func (c *Controller) Ready() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.win != nil
 }
 
 // PlayPlaylistDirect starts a playlist without rescanning its contents.
