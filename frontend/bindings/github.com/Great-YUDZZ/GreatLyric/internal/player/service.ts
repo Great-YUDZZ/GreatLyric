@@ -350,6 +350,17 @@ export function PlayPlaylistItem(videoID: string, playlistID: string): $Cancella
 }
 
 /**
+ * PlayPlaylistShuffled starts a playlist from a random first track and
+ * plays the remaining tracks in a shuffled session order. With complete
+ * (or partial but identified) cached contents it plays immediately;
+ * otherwise the shuffled first play happens as soon as the scan seeds the
+ * queue (see OnPlaylistContents).
+ */
+export function PlayPlaylistShuffled(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3113782877, id);
+}
+
+/**
  * PlayQueueItem plays one upcoming entry right now.
  */
 export function PlayQueueItem(entryID: string): $CancellablePromise<void> {
@@ -497,6 +508,16 @@ export function SetView(view: string): $CancellablePromise<void> {
  */
 export function ShowYouTubeMusic(): $CancellablePromise<void> {
     return $Call.ByID(3996612767);
+}
+
+/**
+ * ShuffleQueue randomizes the upcoming entries of the active queue. The
+ * currently playing song (and everything before it) keeps its position;
+ * playback then follows the new random order. ResetQueue restores the
+ * playlist order.
+ */
+export function ShuffleQueue(): $CancellablePromise<void> {
+    return $Call.ByID(2746492378);
 }
 
 /**

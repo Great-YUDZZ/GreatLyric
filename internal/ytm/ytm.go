@@ -74,6 +74,8 @@ type Controller struct {
 	navigated       bool
 	pendingAutoplay bool
 	navGeneration   uint64
+	currentURL      string
+	lastNavAt       time.Time
 	last            State
 	lastMsgAt       time.Time
 	allowClose      atomic.Bool
@@ -144,6 +146,7 @@ func (c *Controller) Start(app *application.App) {
 			return
 		}
 		c.navigated = true
+		c.navigateLocked("https://music.youtube.com")
 		c.mu.Unlock()
 		log.Printf("ytm: runtime ready, loading YouTube Music")
 		c.win.SetURL("https://music.youtube.com")
@@ -257,7 +260,24 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 			cb(PlaylistContents{ID: st.PlaylistID, Items: st.Items})
 		}
 		if pending != "" && pending == st.PlaylistID && complete {
-			c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(pending))
+			watch := "https://music.youtube.com/watch?list=" + url.QueryEscape(pending)
+			c.mu.Lock()
+			// The callback may already have navigated (for example a
+			// shuffled first track). Only follow the scanned playlist
+			// when it still owns the navigation, and arm autoplay for
+			// the watch page: the playlist page load consumed the
+			// earlier autoplay flag, which left playback paused at 0.
+			if c.pendingPlaylist == pending && c.currentURL != watch {
+				c.pendingPlaylist = ""
+				c.pendingAutoplay = true
+				loaded := c.loadTargetLocked(watch)
+				c.mu.Unlock()
+				if loaded {
+					c.win.SetURL(watch)
+				}
+			} else {
+				c.mu.Unlock()
+			}
 		}
 		return
 	}
@@ -391,6 +411,24 @@ func (c *Controller) CaptionURL(timeout time.Duration) (string, error) {
 	}
 }
 
+// navigateLocked records a navigation target. Caller holds mu.
+func (c *Controller) navigateLocked(target string) {
+	c.currentURL = target
+	c.lastNavAt = time.Now()
+	c.navGeneration++
+}
+
+// loadTargetLocked loads target unless the same navigation is already in
+// flight or already on screen. Rapid UI mounts/clicks used to reload the page
+// repeatedly, leaving the player at position 0 paused. Caller holds mu.
+func (c *Controller) loadTargetLocked(target string) bool {
+	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
+		return false
+	}
+	c.navigateLocked(target)
+	return true
+}
+
 // PlayPlaylist opens a playlist page briefly to scan its contents, then starts
 // playback. If the scan never arrives, playback starts after a timeout.
 func (c *Controller) PlayPlaylist(id string) error {
@@ -400,16 +438,32 @@ func (c *Controller) PlayPlaylist(id string) error {
 	if c.win == nil {
 		return fmt.Errorf("YouTube Music window is not ready")
 	}
-	log.Printf("ytm: play playlist %q", id)
+	target := "https://music.youtube.com/playlist?list=" + url.QueryEscape(id)
 	c.mu.Lock()
+	if c.pendingPlaylist == id && c.currentURL == target {
+		c.mu.Unlock()
+		log.Printf("ytm: play playlist already pending %q, ignoring duplicate", id)
+		return nil
+	}
+	if c.pendingPlaylist == id && time.Since(c.lastNavAt) < 3*time.Second {
+		c.mu.Unlock()
+		log.Printf("ytm: play playlist already navigating %q, ignoring duplicate", id)
+		return nil
+	}
 	c.pendingPlaylist = id
 	c.pendingAutoplay = true
-	c.navGeneration++
+	if !c.loadTargetLocked(target) {
+		c.mu.Unlock()
+		log.Printf("ytm: play playlist target unchanged %q", id)
+		return nil
+	}
 	c.mu.Unlock()
-	c.win.SetURL("https://music.youtube.com/playlist?list=" + url.QueryEscape(id))
+	log.Printf("ytm: play playlist %q", id)
+	c.win.SetURL(target)
 
 	go func(id string) {
 		time.Sleep(8 * time.Second)
+		watch := "https://music.youtube.com/watch?list=" + url.QueryEscape(id)
 		c.mu.Lock()
 		if c.pendingPlaylist != id {
 			c.mu.Unlock()
@@ -417,9 +471,12 @@ func (c *Controller) PlayPlaylist(id string) error {
 		}
 		c.pendingPlaylist = ""
 		c.pendingAutoplay = true
-		c.navGeneration++
+		if !c.loadTargetLocked(watch) {
+			c.mu.Unlock()
+			return
+		}
 		c.mu.Unlock()
-		c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
+		c.win.SetURL(watch)
 	}(id)
 	return nil
 }
@@ -439,13 +496,20 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	if playlistID != "" {
 		target += "&list=" + url.QueryEscape(playlistID)
 	}
-	log.Printf("ytm: play video %q list %q", videoID, playlistID)
 	c.mu.Lock()
+	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
+		c.mu.Unlock()
+		log.Printf("ytm: play video already navigating %q, ignoring duplicate", videoID)
+		return nil
+	}
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
-	c.navGeneration++
+	loaded := c.loadTargetLocked(target)
 	c.mu.Unlock()
-	c.win.SetURL(target)
+	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loaded)
+	if loaded {
+		c.win.SetURL(target)
+	}
 	return nil
 }
 
@@ -457,13 +521,21 @@ func (c *Controller) PlayPlaylistDirect(id string) error {
 	if c.win == nil {
 		return fmt.Errorf("YouTube Music window is not ready")
 	}
-	log.Printf("ytm: play playlist direct %q", id)
+	target := "https://music.youtube.com/watch?list=" + url.QueryEscape(id)
 	c.mu.Lock()
+	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
+		c.mu.Unlock()
+		log.Printf("ytm: play playlist direct already navigating %q, ignoring duplicate", id)
+		return nil
+	}
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
-	c.navGeneration++
+	loaded := c.loadTargetLocked(target)
 	c.mu.Unlock()
-	c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
+	log.Printf("ytm: play playlist direct %q navigate=%v", id, loaded)
+	if loaded {
+		c.win.SetURL(target)
+	}
 	return nil
 }
 

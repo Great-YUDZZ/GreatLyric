@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -132,6 +133,12 @@ func NewManager(creds Credentials, tokens *TokenStore) *Manager {
 
 // Authorized reports whether a stored token exists.
 func (m *Manager) Authorized() bool {
+	if m.HTTPClient != nil {
+		return true // injected client (tests) is already authenticated by construction
+	}
+	if m.tokens == nil {
+		return false
+	}
 	tok, err := m.tokens.Load()
 	return err == nil && tok != nil && (tok.RefreshToken != "" || tok.AccessToken != "")
 }
@@ -404,4 +411,218 @@ func (m *Manager) firstItemCovers(ctx context.Context, client *http.Client, play
 		}
 	}
 	return out
+}
+
+// PlaylistItemDetail is one track of a playlist as reported by the YouTube
+// Data API. DurationSec comes from the videos endpoint (ISO 8601
+// contentDetails.duration); the playlistItems endpoint does not carry it.
+type PlaylistItemDetail struct {
+	VideoID     string  `json:"videoId"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	DurationSec float64 `json:"durationSec"`
+}
+
+type playlistItemsDetailResponse struct {
+	NextPageToken string `json:"nextPageToken"`
+	Items         []struct {
+		Snippet struct {
+			Title                  string `json:"title"`
+			ChannelTitle           string `json:"channelTitle"`
+			VideoOwnerChannelTitle string `json:"videoOwnerChannelTitle"`
+			ResourceID             struct {
+				VideoID string `json:"videoId"`
+			} `json:"resourceId"`
+		} `json:"snippet"`
+	} `json:"items"`
+}
+
+type videosResponse struct {
+	Items []struct {
+		ID      string `json:"id"`
+		Snippet struct {
+			Title        string `json:"title"`
+			ChannelTitle string `json:"channelTitle"`
+		} `json:"snippet"`
+		ContentDetails struct {
+			Duration string `json:"duration"`
+		} `json:"contentDetails"`
+	} `json:"items"`
+}
+
+// getJSON performs one authenticated API GET and decodes the JSON body.
+func (m *Manager) getJSON(ctx context.Context, client *http.Client, path string, q url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.APIBaseURL, "/")+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("youtube api: %s", resp.Status)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
+}
+
+// maxPlaylistItems bounds one enrichment fetch. Generated radio/mix
+// playlists (RDAMVM...) paginate effectively forever; without a cap a
+// single enrichment pulled in thousands of tracks and burned API quota.
+const maxPlaylistItems = 500
+
+// ListPlaylistItems returns the ordered tracks of one playlist with artist
+// and duration filled from the videos endpoint. The DOM scan of YouTube
+// Music frequently arrives before the byline/duration columns hydrate, so
+// these API values backfill the scanned contents.
+func (m *Manager) ListPlaylistItems(ctx context.Context, playlistID string) ([]PlaylistItemDetail, error) {
+	client, err := m.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var items []PlaylistItemDetail
+	seen := map[string]bool{}
+	var ids []string
+	pageToken := ""
+	for {
+		q := url.Values{}
+		q.Set("part", "snippet")
+		q.Set("playlistId", playlistID)
+		q.Set("maxResults", "50")
+		if pageToken != "" {
+			q.Set("pageToken", pageToken)
+		}
+		var page playlistItemsDetailResponse
+		if err := m.getJSON(ctx, client, "/playlistItems", q, &page); err != nil {
+			return nil, err
+		}
+		for _, it := range page.Items {
+			vid := it.Snippet.ResourceID.VideoID
+			if vid == "" {
+				continue
+			}
+			artist := it.Snippet.VideoOwnerChannelTitle
+			if artist == "" {
+				artist = it.Snippet.ChannelTitle
+			}
+			items = append(items, PlaylistItemDetail{
+				VideoID: vid,
+				Title:   it.Snippet.Title,
+				Artist:  artist,
+			})
+			if !seen[vid] {
+				seen[vid] = true
+				ids = append(ids, vid)
+			}
+		}
+		if len(items) >= maxPlaylistItems {
+			items = items[:maxPlaylistItems]
+			break
+		}
+		if page.NextPageToken == "" {
+			break
+		}
+		pageToken = page.NextPageToken
+	}
+	if len(ids) > maxPlaylistItems {
+		ids = ids[:maxPlaylistItems]
+	}
+
+	details := m.videoDetails(ctx, client, ids)
+	for i := range items {
+		d, ok := details[items[i].VideoID]
+		if !ok {
+			continue
+		}
+		if d.DurationSec > 0 {
+			items[i].DurationSec = d.DurationSec
+		}
+		if items[i].Artist == "" {
+			items[i].Artist = d.Artist
+		}
+		if items[i].Title == "" {
+			items[i].Title = d.Title
+		}
+	}
+	return items, nil
+}
+
+// videoDetails batches the videos endpoint (50 ids per call) for durations
+// and channel titles. A failed batch is skipped so partial metadata still
+// fills what it can.
+func (m *Manager) videoDetails(ctx context.Context, client *http.Client, ids []string) map[string]PlaylistItemDetail {
+	out := map[string]PlaylistItemDetail{}
+	for start := 0; start < len(ids); start += 50 {
+		end := start + 50
+		if end > len(ids) {
+			end = len(ids)
+		}
+		q := url.Values{}
+		q.Set("part", "snippet,contentDetails")
+		q.Set("id", strings.Join(ids[start:end], ","))
+		var page videosResponse
+		if err := m.getJSON(ctx, client, "/videos", q, &page); err != nil {
+			continue
+		}
+		for _, it := range page.Items {
+			out[it.ID] = PlaylistItemDetail{
+				VideoID:     it.ID,
+				Title:       it.Snippet.Title,
+				Artist:      it.Snippet.ChannelTitle,
+				DurationSec: parseISO8601Duration(it.ContentDetails.Duration),
+			}
+		}
+	}
+	return out
+}
+
+// parseISO8601Duration parses YouTube durations such as PT3M39S, PT1H2M3S
+// or P1DT2H15M. Unparseable input yields 0.
+func parseISO8601Duration(s string) float64 {
+	s = strings.TrimSpace(strings.ToUpper(s))
+	if !strings.HasPrefix(s, "P") {
+		return 0
+	}
+	body := s[1:]
+	daysPart, timePart := body, ""
+	if i := strings.IndexByte(body, 'T'); i >= 0 {
+		daysPart, timePart = body[:i], body[i+1:]
+	}
+	var total float64
+	scan := func(part string, unitDays, unitHours, unitMins, unitSecs float64) {
+		num := ""
+		flush := func(unit float64) {
+			if num == "" || unit == 0 {
+				num = ""
+				return
+			}
+			n, err := strconv.Atoi(num)
+			if err == nil {
+				total += float64(n) * unit
+			}
+			num = ""
+		}
+		for _, r := range part {
+			switch {
+			case r >= '0' && r <= '9':
+				num += string(r)
+			case r == 'W':
+				flush(unitDays * 7)
+			case r == 'D':
+				flush(unitDays)
+			case r == 'H':
+				flush(unitHours)
+			case r == 'M':
+				flush(unitMins)
+			case r == 'S':
+				flush(unitSecs)
+			default:
+				num = ""
+			}
+		}
+	}
+	scan(daysPart, 86400, 0, 0, 0)
+	scan(timePart, 0, 3600, 60, 1)
+	return total
 }

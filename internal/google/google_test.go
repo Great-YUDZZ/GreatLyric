@@ -3,10 +3,12 @@ package google
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/oauth2"
@@ -125,6 +127,129 @@ func TestListAccountPlaylists(t *testing.T) {
 	}
 	if playlistCalls != 2 {
 		t.Fatalf("playlist calls = %d, want 2 (pagination)", playlistCalls)
+	}
+}
+
+func TestListPlaylistItems(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/playlistItems":
+			if r.URL.Query().Get("playlistId") != "PLreal" {
+				t.Errorf("playlistId param = %q", r.URL.Query().Get("playlistId"))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{"snippet": map[string]any{
+						"title":                  "Tampar",
+						"channelTitle":           "YouTube Music",
+						"videoOwnerChannelTitle": "Juicy Luicy",
+						"resourceId":             map[string]string{"videoId": "DqJN5Pg3As4"},
+					}},
+					{"snippet": map[string]any{
+						"title":        "Kedua",
+						"channelTitle": "Penyanyi B",
+						"resourceId":   map[string]string{"videoId": "bbbbbbbbbbb"},
+					}},
+				},
+			})
+		case "/videos":
+			ids := r.URL.Query().Get("id")
+			if ids != "DqJN5Pg3As4,bbbbbbbbbbb" {
+				t.Errorf("videos id param = %q", ids)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{"id": "DqJN5Pg3As4", "snippet": map[string]any{"title": "Tampar", "channelTitle": "Juicy Luicy"}, "contentDetails": map[string]string{"duration": "PT3M23S"}},
+					{"id": "bbbbbbbbbbb", "snippet": map[string]any{"title": "Kedua", "channelTitle": "Penyanyi B"}, "contentDetails": map[string]string{"duration": "PT1H2S"}},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	m := &Manager{HTTPClient: srv.Client(), APIBaseURL: srv.URL}
+	got, err := m.ListPlaylistItems(context.Background(), "PLreal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("items = %+v", got)
+	}
+	if got[0].VideoID != "DqJN5Pg3As4" || got[0].Artist != "Juicy Luicy" || got[0].DurationSec != 203 {
+		t.Fatalf("first item wrong: %+v", got[0])
+	}
+	if got[1].VideoID != "bbbbbbbbbbb" || got[1].Artist != "Penyanyi B" || got[1].DurationSec != 3602 {
+		t.Fatalf("second item wrong: %+v", got[1])
+	}
+}
+
+func TestParseISO8601Duration(t *testing.T) {
+	cases := map[string]float64{
+		"PT3M39S":  219,
+		"PT1H2M3S": 3723,
+		"PT45S":    45,
+		"P1DT2H":   93600,
+		"PT0S":     0,
+		"":         0,
+		"abc":      0,
+	}
+	for in, want := range cases {
+		if got := parseISO8601Duration(in); got != want {
+			t.Errorf("parseISO8601Duration(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// Generated radio playlists paginate forever; enrichment must stop at
+// the cap instead of fetching thousands of tracks.
+func TestListPlaylistItemsCapsInfinitePlaylists(t *testing.T) {
+	page := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/playlistItems":
+			page++
+			items := make([]map[string]any, 0, 50)
+			for i := 0; i < 50; i++ {
+				vid := fmt.Sprintf("vid%04d", (page-1)*50+i)
+				items = append(items, map[string]any{"snippet": map[string]any{
+					"title":      vid,
+					"resourceId": map[string]string{"videoId": vid},
+				}})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"nextPageToken": "next", "items": items})
+		case "/videos":
+			var items []map[string]any
+			for _, id := range strings.Split(r.URL.Query().Get("id"), ",") {
+				if id == "" {
+					continue
+				}
+				items = append(items, map[string]any{
+					"id":             id,
+					"snippet":        map[string]any{"title": id, "channelTitle": "X"},
+					"contentDetails": map[string]string{"duration": "PT1M"},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	m := &Manager{HTTPClient: srv.Client(), APIBaseURL: srv.URL}
+	got, err := m.ListPlaylistItems(context.Background(), "RDAMVMinfinite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != maxPlaylistItems {
+		t.Fatalf("items = %d, want cap %d (pages fetched %d)", len(got), maxPlaylistItems, page)
+	}
+	if page > maxPlaylistItems/50+1 {
+		t.Fatalf("fetched %d pages, cap not enforced", page)
 	}
 }
 

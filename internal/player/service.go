@@ -68,9 +68,17 @@ type Service struct {
 	queueIndex      int
 	queueSeq        int
 	expectedEntryID string
+	// queueShufflePending remembers a shuffle-play request made before the
+	// playlist scan arrived; the first seeded queue is shuffled before its
+	// first track plays.
+	queueShufflePending bool
 
 	playlistCachePath string
 	cacheTimes        map[string]time.Time
+	// playlistEnriching/playlistEnrichLast guard background YouTube Data
+	// API backfills of scanned playlist metadata (artist/duration).
+	playlistEnriching  map[string]bool
+	playlistEnrichLast map[string]time.Time
 
 	themes        *theme.Store
 	activeThemeID string
@@ -127,9 +135,11 @@ func New(d Deps) *Service {
 		google:   d.Google,
 		view:     "home",
 
-		playlistCachePath: d.PlaylistCachePath,
-		cacheTimes:        map[string]time.Time{},
-		themes:            d.Themes,
+		playlistCachePath:  d.PlaylistCachePath,
+		cacheTimes:         map[string]time.Time{},
+		playlistEnriching:  map[string]bool{},
+		playlistEnrichLast: map[string]time.Time{},
+		themes:             d.Themes,
 	}
 	if s.themes == nil {
 		s.themes = theme.NewStore("")
@@ -147,6 +157,11 @@ func New(d Deps) *Service {
 		s.marketHistory = theme.NewInstallHistory("")
 	}
 	s.loadPlaylistCacheLocked()
+	for id, pc := range s.playlistContents {
+		if contentsNeedEnrichment(pc) {
+			s.schedulePlaylistEnrichment(id)
+		}
+	}
 	s.rebuildFetcher()
 	return s
 }
@@ -437,6 +452,21 @@ func (s *Service) DeletePlaylist(id string) error {
 // anything else goes through the scan flow first.
 func (s *Service) PlayPlaylist(id string) error {
 	s.mu.Lock()
+	s.queueShufflePending = false
+	// Re-opening (or re-pressing play on) the playlist that is already
+	// playing must not restart its navigation: repeated loads left the
+	// hidden player paused at position 0. Resume in place instead; an
+	// explicit restart from track one goes through PlayPlaylistItem.
+	if s.queueActive && s.queuePlaylistID == id && len(s.queueEntries) > 0 && s.last.VideoID != "" {
+		if s.findQueueByVideoLocked(s.last.VideoID, -1) >= 0 {
+			s.mu.Unlock()
+			log.Printf("queue: playlist %q already playing %q, resuming without reload", id, s.last.VideoID)
+			if s.ytm != nil {
+				s.ytm.SetPlaying(true)
+			}
+			return nil
+		}
+	}
 	pc, scanned := s.playlistContents[id]
 	fresh := scanned && contentsComplete(pc)
 	if fresh {
@@ -445,14 +475,17 @@ func (s *Service) PlayPlaylist(id string) error {
 		}
 	}
 	if !fresh {
-		s.queuePlaylistID = id
-		s.queueActive = true
-		s.queueEntries = nil
-		s.queueIndex = -1
-		s.expectedEntryID = ""
+		if s.queuePlaylistID != id || len(s.queueEntries) == 0 {
+			s.queuePlaylistID = id
+			s.queueActive = true
+			s.queueEntries = nil
+			s.queueIndex = -1
+			s.expectedEntryID = ""
+		}
 		snap := s.queueSnapshotLocked()
 		s.mu.Unlock()
 		s.emitQueue(snap)
+		s.schedulePlaylistEnrichment(id)
 		return s.ytm.PlayPlaylist(id)
 	}
 
@@ -486,6 +519,12 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 	old, hadOld := s.playlistContents[pc.ID]
 	if hadOld {
 		pc = mergePlaylistContents(old, pc)
+		// A short, incomplete scan (for example the up-next panel on a
+		// watch page reporting a radio playlist) must never overwrite
+		// complete enriched contents.
+		if contentsComplete(old) && !contentsComplete(pc) && len(pc.Items) < len(old.Items) {
+			pc = old
+		}
 	}
 	s.playlistContents[pc.ID] = pc
 	if !hadOld || !reflect.DeepEqual(old, pc) {
@@ -496,9 +535,15 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 		s.savePlaylistCacheLocked()
 	}
 	seeded := false
+	playShuffled := false
 	if s.queueActive && s.queuePlaylistID == pc.ID && len(s.queueEntries) == 0 {
 		s.startQueueLocked(pc)
 		seeded = true
+		if s.queueShufflePending {
+			s.queueShufflePending = false
+			s.shuffleQueueSegmentLocked(0)
+			playShuffled = len(s.queueEntries) > 0
+		}
 	}
 	snap := s.queueSnapshotLocked()
 	s.mu.Unlock()
@@ -506,18 +551,31 @@ func (s *Service) OnPlaylistContents(pc ytm.PlaylistContents) {
 		log.Printf("queue: seeded from playlist %q with %d entries", pc.ID, len(pc.Items))
 		s.emitQueue(snap)
 	}
+	if playShuffled && len(snap.Entries) > 0 {
+		// Play the shuffled head right away. The ytm scan handler sees
+		// the changed navigation target and skips its own watch-page
+		// navigation, so only this track loads.
+		if err := s.PlayQueueItem(snap.Entries[0].ID); err != nil {
+			log.Printf("queue: shuffled first play failed: %v", err)
+		}
+	}
+	s.schedulePlaylistEnrichment(pc.ID)
 	s.emit("playlist:contents", pc)
 }
 
 // GetPlaylistContents returns the last scan of a playlist, if any.
 func (s *Service) GetPlaylistContents(id string) *ytm.PlaylistContents {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	pc, ok := s.playlistContents[id]
+	s.mu.Unlock()
 	if !ok {
 		return nil
 	}
-	return &pc
+	if contentsNeedEnrichment(pc) {
+		s.schedulePlaylistEnrichment(id)
+	}
+	out := pc
+	return &out
 }
 
 // PlayPlaylistItem plays one track from a playlist. When the queue already
@@ -525,6 +583,15 @@ func (s *Service) GetPlaylistContents(id string) *ytm.PlaylistContents {
 // position moves; otherwise the queue is seeded from the scanned contents.
 func (s *Service) PlayPlaylistItem(videoID, playlistID string) error {
 	s.mu.Lock()
+	s.queueShufflePending = false
+	// Clicking the already-playing row must resume in place instead of
+	// reloading the watch page and landing paused at position 0.
+	if videoID != "" && s.last.VideoID == videoID && s.ytm != nil {
+		s.mu.Unlock()
+		log.Printf("queue: playlist item %q already current, resuming without reload", videoID)
+		s.ytm.SetPlaying(true)
+		return nil
+	}
 	if playlistID == "" {
 		s.queueActive = false
 		s.queueIndex = -1
@@ -601,6 +668,182 @@ func (s *Service) ListAccountPlaylists() ([]google.PlaylistSummary, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return s.google.ListAccountPlaylists(ctx)
+}
+
+// contentsNeedEnrichment reports whether a scanned playlist is missing
+// artist/duration data that the YouTube Data API can backfill.
+func contentsNeedEnrichment(pc ytm.PlaylistContents) bool {
+	for _, item := range pc.Items {
+		if item.DurationSec <= 0 || item.Artist == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeEnrichedPlaylistContents overlays API metadata onto scanned items.
+// The API order wins; scanned fields only fill gaps the API left (for
+// example a deleted video with no duration). Duplicate video IDs consume
+// earlier scanned copies in order.
+func mergeEnrichedPlaylistContents(old ytm.PlaylistContents, enriched []google.PlaylistItemDetail) ytm.PlaylistContents {
+	items := make([]ytm.PlaylistItem, len(enriched))
+	byVideo := map[string][]ytm.PlaylistItem{}
+	for _, it := range old.Items {
+		byVideo[it.VideoID] = append(byVideo[it.VideoID], it)
+	}
+	for i, d := range enriched {
+		item := ytm.PlaylistItem{VideoID: d.VideoID, Title: d.Title, Artist: d.Artist, DurationSec: d.DurationSec}
+		if cands := byVideo[d.VideoID]; len(cands) > 0 {
+			prev := cands[0]
+			byVideo[d.VideoID] = cands[1:]
+			if item.Title == "" {
+				item.Title = prev.Title
+			}
+			if item.Artist == "" {
+				item.Artist = prev.Artist
+			}
+			if item.DurationSec == 0 {
+				item.DurationSec = prev.DurationSec
+			}
+		}
+		items[i] = item
+	}
+	return ytm.PlaylistContents{ID: old.ID, Items: items}
+}
+
+// updateQueueMetadataLocked copies artist/duration from merged contents into
+// the active queue entries (matching by video ID in order) without touching
+// the session order. Caller holds mu.
+func (s *Service) updateQueueMetadataLocked(pc ytm.PlaylistContents) bool {
+	if !s.queueActive || s.queuePlaylistID != pc.ID {
+		return false
+	}
+	byVideo := map[string][]ytm.PlaylistItem{}
+	for _, it := range pc.Items {
+		byVideo[it.VideoID] = append(byVideo[it.VideoID], it)
+	}
+	changed := false
+	for i := range s.queueEntries {
+		cands := byVideo[s.queueEntries[i].VideoID]
+		if len(cands) == 0 {
+			continue
+		}
+		src := cands[0]
+		byVideo[s.queueEntries[i].VideoID] = cands[1:]
+		if src.Title != "" && s.queueEntries[i].Title == "" {
+			s.queueEntries[i].Title = src.Title
+			changed = true
+		}
+		if src.Artist != "" && s.queueEntries[i].Artist != src.Artist {
+			s.queueEntries[i].Artist = src.Artist
+			changed = true
+		}
+		if src.DurationSec > 0 && s.queueEntries[i].DurationSec != src.DurationSec {
+			s.queueEntries[i].DurationSec = src.DurationSec
+			changed = true
+		}
+	}
+	return changed
+}
+
+// applyEnrichedContentsLocked merges API metadata into the stored contents
+// and the active queue, persisting the cache when anything changed.
+// Caller holds mu.
+func (s *Service) applyEnrichedContentsLocked(id string, enriched []google.PlaylistItemDetail) (ytm.PlaylistContents, bool) {
+	old, hadOld := s.playlistContents[id]
+	if !hadOld {
+		items := make([]ytm.PlaylistItem, len(enriched))
+		for i, d := range enriched {
+			items[i] = ytm.PlaylistItem{VideoID: d.VideoID, Title: d.Title, Artist: d.Artist, DurationSec: d.DurationSec}
+		}
+		merged := ytm.PlaylistContents{ID: id, Items: items}
+		if s.playlistContents == nil {
+			s.playlistContents = map[string]ytm.PlaylistContents{}
+		}
+		s.playlistContents[id] = merged
+		if s.cacheTimes == nil {
+			s.cacheTimes = map[string]time.Time{}
+		}
+		s.cacheTimes[id] = time.Now()
+		s.savePlaylistCacheLocked()
+		return merged, true
+	}
+	merged := mergeEnrichedPlaylistContents(old, enriched)
+	if reflect.DeepEqual(old, merged) {
+		return old, false
+	}
+	s.playlistContents[id] = merged
+	if s.cacheTimes == nil {
+		s.cacheTimes = map[string]time.Time{}
+	}
+	s.cacheTimes[id] = time.Now()
+	s.savePlaylistCacheLocked()
+	s.updateQueueMetadataLocked(merged)
+	return merged, true
+}
+
+// playlistEnrichCooldown bounds how often a failing API backfill retries.
+const playlistEnrichCooldown = time.Minute
+
+// schedulePlaylistEnrichment backfills missing artist/duration metadata
+// from the YouTube Data API in the background, at most once per cooldown
+// per playlist. It is a no-op without a signed-in Google account.
+func (s *Service) schedulePlaylistEnrichment(id string) {
+	if s.google == nil || id == "" || !s.google.Authorized() {
+		return
+	}
+	s.mu.Lock()
+	if s.playlistEnriching == nil {
+		s.playlistEnriching = map[string]bool{}
+	}
+	if s.playlistEnrichLast == nil {
+		s.playlistEnrichLast = map[string]time.Time{}
+	}
+	if s.playlistEnriching[id] {
+		s.mu.Unlock()
+		return
+	}
+	if last, ok := s.playlistEnrichLast[id]; ok && time.Since(last) < playlistEnrichCooldown {
+		s.mu.Unlock()
+		return
+	}
+	if pc, ok := s.playlistContents[id]; ok && !contentsNeedEnrichment(pc) {
+		s.mu.Unlock()
+		return
+	}
+	s.playlistEnriching[id] = true
+	s.playlistEnrichLast[id] = time.Now()
+	s.mu.Unlock()
+
+	go func(id string) {
+		defer func() {
+			s.mu.Lock()
+			delete(s.playlistEnriching, id)
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		items, err := s.google.ListPlaylistItems(ctx, id)
+		if err != nil {
+			log.Printf("google: playlist %q enrichment failed: %v", id, err)
+			return
+		}
+		if len(items) == 0 {
+			return
+		}
+		s.mu.Lock()
+		merged, changed := s.applyEnrichedContentsLocked(id, items)
+		snap := s.queueSnapshotLocked()
+		queueIsThis := s.queueActive && s.queuePlaylistID == id
+		s.mu.Unlock()
+		if changed {
+			log.Printf("google: playlist %q enriched with %d tracks from YouTube Data API", id, len(merged.Items))
+			s.emit("playlist:contents", merged)
+			if queueIsThis {
+				s.emitQueue(snap)
+			}
+		}
+	}(id)
 }
 
 // PublishInitialTheme emits the palette for the first paint.

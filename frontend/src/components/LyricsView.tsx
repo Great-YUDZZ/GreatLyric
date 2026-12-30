@@ -22,6 +22,7 @@ interface LyricsViewProps {
   onRemoveQueueEntry: (entryID: string) => void;
   onReorderQueue: (entryIDs: string[]) => void;
   onResetQueue: () => void;
+  onShuffleQueue: () => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -29,7 +30,7 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
+  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onShuffleQueue, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
   const { t } = useLanguage();
   const [queueOpen, setQueueOpen] = useState(false);
 
@@ -90,6 +91,7 @@ export function LyricsView(props: LyricsViewProps) {
           onRemoveEntry={onRemoveQueueEntry}
           onReorder={onReorderQueue}
           onReset={onResetQueue}
+          onShuffle={onShuffleQueue}
         />
       </section>
     </div>

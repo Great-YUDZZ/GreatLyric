@@ -1,4 +1,4 @@
-import { ListMusic, Play, RotateCcw } from "lucide-react";
+import { ListMusic, Play, RotateCcw, Shuffle } from "lucide-react";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { Playlist, PlaylistContents, PlayerState } from "../types";
 import { formatTime } from "../lib/format";
@@ -9,6 +9,7 @@ interface PlaylistViewProps {
   contents: PlaylistContents | null;
   player: PlayerState | null;
   onPlayAll: () => void;
+  onPlayShuffled: () => void;
   onPlayItem: (videoID: string) => void;
 }
 
@@ -16,7 +17,7 @@ export function videoThumb(videoID: string): string {
   return `https://i.ytimg.com/vi/${videoID}/mqdefault.jpg`;
 }
 
-export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem }: PlaylistViewProps) {
+export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayShuffled, onPlayItem }: PlaylistViewProps) {
   const { t } = useLanguage();
   const items = contents?.items ?? [];
 
@@ -38,6 +39,14 @@ export function PlaylistView({ playlist, contents, player, onPlayAll, onPlayItem
             >
               <Play size={14} className="ml-0.5" />
               {t("playAll")}
+            </button>
+            <button
+              onClick={onPlayShuffled}
+              className="flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition hover:bg-white/10"
+              style={{ border: "1px solid var(--border-strong)" }}
+            >
+              <Shuffle size={14} />
+              {t("shufflePlay")}
             </button>
             <button
               onClick={() => void PlayerService.ShowYouTubeMusic()}

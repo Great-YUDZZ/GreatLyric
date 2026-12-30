@@ -1,9 +1,14 @@
 package player
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/Great-YUDZZ/GreatLyric/internal/google"
 	"github.com/Great-YUDZZ/GreatLyric/internal/ytm"
 )
 
@@ -103,6 +108,148 @@ func TestQueueResetRestoresOrderAndRemovals(t *testing.T) {
 	got := s.GetQueue()
 	if len(got.Entries) != 4 || got.Edited || got.Entries[3].Title != "D" {
 		t.Fatalf("after reset: %+v", got)
+	}
+}
+
+func TestShuffleQueueUpcomingOnly(t *testing.T) {
+	s := newQueueService()
+	s.mu.Lock()
+	s.queueIndex = 0 // A is playing; B, C, D are upcoming.
+	s.mu.Unlock()
+	before := s.GetQueue()
+	if err := s.ShuffleQueue(); err != nil {
+		t.Fatal(err)
+	}
+	got := s.GetQueue()
+	if got.Entries[0].Title != "A" {
+		t.Fatalf("playing entry must stay first, got %+v", got.Entries)
+	}
+	seen := map[string]bool{}
+	for _, e := range got.Entries[1:] {
+		seen[e.Title] = true
+	}
+	if len(seen) != 3 || !seen["B"] || !seen["C"] || !seen["D"] {
+		t.Fatalf("upcoming must stay the same tracks, got %+v", got.Entries)
+	}
+	if !got.Edited {
+		t.Fatal("shuffled queue should report edited")
+	}
+	changed := got.Entries[1].ID != before.Entries[1].ID || got.Entries[2].ID != before.Entries[2].ID || got.Entries[3].ID != before.Entries[3].ID
+	if !changed {
+		t.Fatal("shuffle must change the upcoming order")
+	}
+}
+
+func TestPlayPlaylistShuffledPermutesQueue(t *testing.T) {
+	s := New(Deps{PlaylistCachePath: filepath.Join(t.TempDir(), "cache.json")})
+	s.ytm = ytm.New() // no window: navigation fails after the queue is built
+	s.mu.Lock()
+	s.playlistContents = map[string]ytm.PlaylistContents{"PLtest123": queueContents()}
+	s.mu.Unlock()
+	// The error is expected (no hidden window in tests); what matters is
+	// that the session queue now holds every track in a shuffled order.
+	_ = s.PlayPlaylistShuffled("PLtest123")
+	got := s.GetQueue()
+	if len(got.Entries) != 4 {
+		t.Fatalf("expected 4 entries, got %+v", got)
+	}
+	seen := map[string]bool{}
+	for _, e := range got.Entries {
+		seen[e.Title] = true
+	}
+	if len(seen) != 4 || !seen["A"] || !seen["B"] || !seen["C"] || !seen["D"] {
+		t.Fatalf("shuffled queue must contain every track, got %+v", got.Entries)
+	}
+	if !got.Edited {
+		t.Fatal("shuffled playlist queue should report edited")
+	}
+}
+
+func TestMergeEnrichedPlaylistContents(t *testing.T) {
+	old := queueContents()
+	for i := range old.Items {
+		old.Items[i].Artist = ""
+		old.Items[i].DurationSec = 0
+	}
+	enriched := []google.PlaylistItemDetail{
+		{VideoID: "aaaaaaaaaaa", Title: "A", Artist: "X", DurationSec: 100},
+		{VideoID: "bbbbbbbbbbb", Title: "B", Artist: "Y", DurationSec: 0},
+	}
+	merged := mergeEnrichedPlaylistContents(old, enriched)
+	if len(merged.Items) != 2 || merged.Items[0].DurationSec != 100 || merged.Items[0].Artist != "X" {
+		t.Fatalf("unexpected merge: %+v", merged.Items)
+	}
+	if merged.Items[1].Artist != "Y" {
+		t.Fatalf("artist from API must win: %+v", merged.Items[1])
+	}
+}
+
+func TestPlaylistEnrichmentFillsDurations(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/playlistItems":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{"snippet": map[string]any{"title": "A", "videoOwnerChannelTitle": "X", "resourceId": map[string]string{"videoId": "aaaaaaaaaaa"}}},
+					{"snippet": map[string]any{"title": "B", "videoOwnerChannelTitle": "X", "resourceId": map[string]string{"videoId": "bbbbbbbbbbb"}}},
+				},
+			})
+		case "/videos":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{"id": "aaaaaaaaaaa", "snippet": map[string]any{"title": "A", "channelTitle": "X"}, "contentDetails": map[string]string{"duration": "PT1M40S"}},
+					{"id": "bbbbbbbbbbb", "snippet": map[string]any{"title": "B", "channelTitle": "X"}, "contentDetails": map[string]string{"duration": "PT1M50S"}},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New(Deps{
+		PlaylistCachePath: filepath.Join(t.TempDir(), "cache.json"),
+		Google:            &google.Manager{HTTPClient: srv.Client(), APIBaseURL: srv.URL},
+	})
+	thin := queueContents()
+	thin.Items = thin.Items[:2]
+	for i := range thin.Items {
+		thin.Items[i].Artist = ""
+		thin.Items[i].DurationSec = 0
+	}
+	s.OnPlaylistContents(thin)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		pc := s.GetPlaylistContents("PLtest123")
+		if pc != nil && contentsComplete(*pc) {
+			if pc.Items[0].DurationSec != 100 || pc.Items[0].Artist != "X" || pc.Items[1].DurationSec != 110 {
+				t.Fatalf("enriched contents wrong: %+v", pc.Items)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("enrichment did not complete, last contents: %+v", pc)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestThinScanDoesNotOverwriteCompleteContents(t *testing.T) {
+	s := New(Deps{PlaylistCachePath: filepath.Join(t.TempDir(), "cache.json")})
+	s.OnPlaylistContents(queueContents())
+
+	// A short, durationless scan (e.g. an up-next panel) for the same ID
+	// must not replace the complete contents.
+	thin := ytm.PlaylistContents{ID: "PLtest123", Items: []ytm.PlaylistItem{
+		{VideoID: "aaaaaaaaaaa", Title: "A"},
+	}}
+	s.OnPlaylistContents(thin)
+
+	pc := s.GetPlaylistContents("PLtest123")
+	if pc == nil || len(pc.Items) != 4 || !contentsComplete(*pc) {
+		t.Fatalf("complete contents were overwritten by thin scan: %+v", pc)
 	}
 }
 

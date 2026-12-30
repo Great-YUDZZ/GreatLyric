@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ListMusic, Menu, RotateCcw, Volume2, X } from "lucide-react";
+import { ListMusic, Menu, RotateCcw, Shuffle, Volume2, X } from "lucide-react";
 import type { QueueEntry, QueueSnapshot } from "../types";
 import { formatTime } from "../lib/format";
 import { videoThumb } from "./PlaylistView";
@@ -13,13 +13,14 @@ interface QueuePanelProps {
   onRemoveEntry: (entryID: string) => void;
   onReorder: (entryIDs: string[]) => void;
   onReset: () => void;
+  onShuffle: () => void;
 }
 
 function durLabel(entry: QueueEntry): string {
   return entry.durationSec > 0 ? formatTime(entry.durationSec) : "-:--";
 }
 
-export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, onReorder, onReset }: QueuePanelProps) {
+export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, onReorder, onReset, onShuffle }: QueuePanelProps) {
   const { t } = useLanguage();
   const [draggedID, setDraggedID] = useState<string | null>(null);
   const [overID, setOverID] = useState<string | null>(null);
@@ -76,9 +77,20 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
             </span>
           )}
         </div>
-        <button onClick={onClose} aria-label={t("hideQueue")} className="grid h-7 w-7 place-items-center rounded-full transition hover:bg-white/10">
-          <X size={14} />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={onShuffle}
+            disabled={empty || upcoming.length < 2}
+            aria-label={t("shuffleQueue")}
+            title={t("shuffleQueueHint")}
+            className="grid h-7 w-7 place-items-center rounded-full transition hover:bg-white/10 disabled:opacity-35"
+          >
+            <Shuffle size={14} />
+          </button>
+          <button onClick={onClose} aria-label={t("hideQueue")} className="grid h-7 w-7 place-items-center rounded-full transition hover:bg-white/10">
+            <X size={14} />
+          </button>
+        </div>
       </div>
 
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">

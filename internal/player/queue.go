@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -364,6 +365,109 @@ func (s *Service) ReorderQueue(entryIDs []string) error {
 	return nil
 }
 
+// shuffleQueueSegmentLocked randomly permutes entries[start:] in place,
+// keeping earlier entries (the playing and already-played ones) fixed.
+// It retries a few times so the visible order actually changes. Caller holds mu.
+func (s *Service) shuffleQueueSegmentLocked(start int) {
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(s.queueEntries) {
+		return
+	}
+	segment := s.queueEntries[start:]
+	if len(segment) < 2 {
+		return
+	}
+	original := make([]string, len(segment))
+	for i, e := range segment {
+		original[i] = e.ID
+	}
+	changed := func() bool {
+		for i, e := range segment {
+			if e.ID != original[i] {
+				return true
+			}
+		}
+		return false
+	}
+	for attempt := 0; attempt < 10; attempt++ {
+		rand.Shuffle(len(segment), func(i, j int) {
+			segment[i], segment[j] = segment[j], segment[i]
+		})
+		if changed() {
+			break
+		}
+	}
+}
+
+// ShuffleQueue randomizes the upcoming entries of the active queue. The
+// currently playing song (and everything before it) keeps its position;
+// playback then follows the new random order. ResetQueue restores the
+// playlist order.
+func (s *Service) ShuffleQueue() error {
+	s.mu.Lock()
+	if !s.queueActive || len(s.queueEntries) == 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("antrean belum aktif")
+	}
+	start := s.upcomingStartLocked()
+	if len(s.queueEntries)-start < 2 {
+		s.mu.Unlock()
+		return fmt.Errorf("lagu berikutnya belum cukup untuk diacak")
+	}
+	s.shuffleQueueSegmentLocked(start)
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	log.Printf("queue: shuffled %d upcoming entries", len(snap.Entries)-start)
+	s.emitQueue(snap)
+	return nil
+}
+
+// PlayPlaylistShuffled starts a playlist from a random first track and
+// plays the remaining tracks in a shuffled session order. With complete
+// (or partial but identified) cached contents it plays immediately;
+// otherwise the shuffled first play happens as soon as the scan seeds the
+// queue (see OnPlaylistContents).
+func (s *Service) PlayPlaylistShuffled(id string) error {
+	s.mu.Lock()
+	if s.queueActive && s.queuePlaylistID == id && len(s.queueEntries) > 0 {
+		s.shuffleQueueSegmentLocked(0)
+	} else if pc, ok := s.playlistContents[id]; ok && len(pc.Items) > 0 {
+		s.startQueueLocked(pc)
+		s.shuffleQueueSegmentLocked(0)
+	} else {
+		s.queuePlaylistID = id
+		s.queueActive = true
+		s.queueEntries = nil
+		s.queueIndex = -1
+		s.expectedEntryID = ""
+		s.queueShufflePending = true
+		snap := s.queueSnapshotLocked()
+		s.mu.Unlock()
+		s.emitQueue(snap)
+		return s.ytm.PlayPlaylist(id)
+	}
+	s.queueShufflePending = false
+	var first *QueueEntry
+	for i := range s.queueEntries {
+		if s.queueEntries[i].VideoID != "" {
+			e := s.queueEntries[i]
+			first = &e
+			break
+		}
+	}
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	log.Printf("queue: shuffle-play playlist %q from %d entries", id, len(snap.Entries))
+	s.emitQueue(snap)
+	s.schedulePlaylistEnrichment(id)
+	if first != nil {
+		return s.PlayQueueItem(first.ID)
+	}
+	return s.ytm.PlayPlaylistDirect(id)
+}
+
 // ResetQueue restores the playlist's original scanned order, undoing removes
 // and reordering from this session.
 func (s *Service) ResetQueue() error {
@@ -377,6 +481,7 @@ func (s *Service) ResetQueue() error {
 	if s.queueIndex >= 0 && s.queueIndex < len(s.queueEntries) {
 		currentID = s.queueEntries[s.queueIndex].VideoID
 	}
+	s.queueShufflePending = false
 	s.startQueueLocked(pc)
 	if currentID != "" {
 		s.queueIndex = s.findQueueByVideoLocked(currentID, -1)
@@ -393,6 +498,7 @@ func (s *Service) ResetQueue() error {
 // playlist (the same flow as opening an uncached playlist).
 func (s *Service) RefreshPlaylist(id string) error {
 	s.mu.Lock()
+	s.queueShufflePending = false
 	s.queuePlaylistID = id
 	s.queueActive = true
 	s.queueEntries = nil

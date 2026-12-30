@@ -148,7 +148,18 @@ export default function App() {
                 playlist={selectedPlaylist}
                 contents={contents}
                 player={player}
-                onPlayAll={() => selectedPlaylist && void PlayerService.PlayPlaylist(selectedPlaylist.id)}
+                onPlayAll={() => {
+                  if (!selectedPlaylist) return;
+                  const first = contents?.items?.find((item) => item.videoId);
+                  if (first) {
+                    void PlayerService.PlayPlaylistItem(first.videoId, selectedPlaylist.id).catch(console.error);
+                  } else {
+                    void PlayerService.PlayPlaylist(selectedPlaylist.id).catch(console.error);
+                  }
+                }}
+                onPlayShuffled={() =>
+                  selectedPlaylist && void PlayerService.PlayPlaylistShuffled(selectedPlaylist.id).catch(console.error)
+                }
                 onPlayItem={(videoID) => selectedPlaylist && void PlayerService.PlayPlaylistItem(videoID, selectedPlaylist.id)}
               />
             ) : view === "account" ? (
@@ -173,6 +184,7 @@ export default function App() {
                 onRemoveQueueEntry={(entryID) => void PlayerService.RemoveQueueItem(entryID).catch(console.error)}
                 onReorderQueue={(entryIDs) => void PlayerService.ReorderQueue(entryIDs).catch(console.error)}
                 onResetQueue={() => void PlayerService.ResetQueue().catch(console.error)}
+                onShuffleQueue={() => void PlayerService.ShuffleQueue().catch(console.error)}
                 onPlayPause={playPause}
                 onNext={() => void PlayerService.Next()}
                 onPrevious={() => void PlayerService.Previous()}
