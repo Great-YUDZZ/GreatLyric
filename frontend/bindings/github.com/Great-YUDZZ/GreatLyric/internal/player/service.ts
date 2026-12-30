@@ -321,7 +321,9 @@ export function OnPlaylistContents(pc: ytm$0.PlaylistContents): $CancellableProm
 }
 
 /**
- * PlayPause toggles playback.
+ * PlayPause toggles playback from the freshest backend snapshot. Sending an
+ * explicit desired state prevents rapid clicks and navigation rebuilds from
+ * toggling the hidden player back and forth.
  */
 export function PlayPause(): $CancellablePromise<void> {
     return $Call.ByID(2351524326);

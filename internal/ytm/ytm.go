@@ -73,6 +73,7 @@ type Controller struct {
 	mu              sync.Mutex
 	navigated       bool
 	pendingAutoplay bool
+	navGeneration   uint64
 	last            State
 	lastMsgAt       time.Time
 	allowClose      atomic.Bool
@@ -151,6 +152,7 @@ func (c *Controller) Start(app *application.App) {
 		c.mu.Lock()
 		navigated := c.navigated
 		autoplay := c.pendingAutoplay
+		generation := c.navGeneration
 		c.pendingAutoplay = false
 		c.mu.Unlock()
 		if !navigated {
@@ -159,8 +161,8 @@ func (c *Controller) Start(app *application.App) {
 		log.Printf("ytm: page loaded, injecting probe script")
 		c.win.ExecJS(c.injectJS)
 		if autoplay {
-			log.Printf("ytm: ensuring playback after navigation")
-			c.win.ExecJS(autoplayJS)
+			log.Printf("ytm: ensuring playback after navigation generation=%d", generation)
+			c.win.ExecJS(autoplayJS(generation))
 		}
 	})
 }
@@ -300,8 +302,36 @@ func (c *Controller) PrepareQuit() {
 }
 
 func (c *Controller) PlayPause() {
-	log.Printf("ytm: command playpause")
-	c.exec(controlJS("playpause"))
+	// Legacy toggle entry point used by older bindings/tests. The service
+	// normally calls SetPlaying with an explicit desired state.
+	c.SetPlayingFromSnapshot()
+}
+
+// SetPlayingFromSnapshot toggles from the freshest probe snapshot held by the
+// controller. The desired state is computed before unlocking so repeated
+// calls based on the same snapshot converge instead of flip-flopping.
+func (c *Controller) SetPlayingFromSnapshot() {
+	c.mu.Lock()
+	wasPlaying := c.last.Playing
+	c.pendingAutoplay = false
+	c.navGeneration++
+	generation := c.navGeneration
+	c.mu.Unlock()
+	log.Printf("ytm: command playpause snapshotPlaying=%v generation=%d", wasPlaying, generation)
+	c.exec(setPlayingJS(!wasPlaying, generation))
+}
+
+// SetPlaying requests an explicit playback state. The probe snapshot is only
+// used as a hint: the injected script re-reads the video element and applies
+// the requested state idempotently, so a stale snapshot cannot invert it.
+func (c *Controller) SetPlaying(want bool) {
+	c.mu.Lock()
+	c.pendingAutoplay = false
+	c.navGeneration++
+	generation := c.navGeneration
+	c.mu.Unlock()
+	log.Printf("ytm: command setPlaying=%v generation=%d", want, generation)
+	c.exec(setPlayingJS(want, generation))
 }
 func (c *Controller) Next() {
 	log.Printf("ytm: command next")
@@ -374,6 +404,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 	c.mu.Lock()
 	c.pendingPlaylist = id
 	c.pendingAutoplay = true
+	c.navGeneration++
 	c.mu.Unlock()
 	c.win.SetURL("https://music.youtube.com/playlist?list=" + url.QueryEscape(id))
 
@@ -386,6 +417,7 @@ func (c *Controller) PlayPlaylist(id string) error {
 		}
 		c.pendingPlaylist = ""
 		c.pendingAutoplay = true
+		c.navGeneration++
 		c.mu.Unlock()
 		c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
 	}(id)
@@ -411,6 +443,7 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 	c.mu.Lock()
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
+	c.navGeneration++
 	c.mu.Unlock()
 	c.win.SetURL(target)
 	return nil
@@ -428,6 +461,7 @@ func (c *Controller) PlayPlaylistDirect(id string) error {
 	c.mu.Lock()
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
+	c.navGeneration++
 	c.mu.Unlock()
 	c.win.SetURL("https://music.youtube.com/watch?list=" + url.QueryEscape(id))
 	return nil
@@ -458,10 +492,60 @@ func (c *Controller) exec(js string) {
 	}
 }
 
+func setPlayingJS(want bool, generation uint64) string {
+	wantJS := "false"
+	if want {
+		wantJS = "true"
+	}
+	return fmt.Sprintf(`(function(){
+  var want=%s;
+  var generation=%d;
+  window.__greatlyricAutoplayGeneration=generation;
+  if(window.__greatlyricAutoplayTimer){clearInterval(window.__greatlyricAutoplayTimer);window.__greatlyricAutoplayTimer=null;}
+  var v=document.querySelector('video');
+  function clickToggle(){
+    var b=document.querySelector('#play-pause-button');
+    if(b){(b.querySelector('button')||b).click();}
+  }
+  function report(){
+    if(window.__greatlyricTick){window.__greatlyricTick('event');}
+  }
+  if(!v){clickToggle();setTimeout(report,50);return;}
+  if(want){
+    // A hidden WebView can report paused while a play() promise from a prior
+    // navigation is still settling. Re-check after the promise so repeated
+    // clicks converge on playing instead of toggling through the UI button.
+    try{
+      var p=v.play();
+      if(p&&p.then){
+        p.then(function(){
+          if(window.__greatlyricAutoplayGeneration!==generation){return;}
+          if(v.paused){try{v.play();}catch(e){clickToggle();}}
+          report();
+        }).catch(function(){
+          if(window.__greatlyricAutoplayGeneration!==generation){return;}
+          if(v.paused){clickToggle();}
+          report();
+        });
+      } else {
+        report();
+      }
+    }catch(e){clickToggle();setTimeout(report,50);}
+  } else {
+    v.pause();
+    if(window.__greatlyricAutoplayGeneration===generation){report();}
+  }
+})()`, wantJS, generation)
+}
+
 func controlJS(action string) string {
+	if action == "playpause" {
+		// Kept for internal compatibility; PlayPause now routes through
+		// SetPlayingFromSnapshot/setPlayingJS with an explicit desired state.
+		return setPlayingJS(true, 0)
+	}
 	return fmt.Sprintf(`(function(){
   var sels={
-    playpause:['#play-pause-button','ytmusic-player-bar #play-pause-button'],
     next:['ytmusic-player-bar yt-icon-button.next-button','.next-button'],
     prev:['ytmusic-player-bar yt-icon-button.previous-button','.previous-button']
   };
@@ -473,15 +557,21 @@ func controlJS(action string) string {
 })()`, action)
 }
 
-// autoplayJS makes sure a track starts after we navigate to it. YouTube Music
-// keeps the previous pause state across navigations, and a single early click
-// gets undone when the new track finishes loading, so retry play() until the
-// track is verifiably playing for a few consecutive checks. play() (unlike
-// the toggle button) can never pause a track that already started.
-const autoplayJS = `(function () {
+// autoplayJSFor makes sure a track starts after we navigate to it. YouTube
+// Music keeps the previous pause state across navigations, and a single early
+// click gets undone when the new track finishes loading, so retry play() until
+// the track is verifiably playing for a few consecutive checks. play() (unlike
+// the toggle button) can never pause a track that already started. The
+// generation guard stops this timer if the user manually pauses meanwhile.
+func autoplayJS(generation uint64) string {
+	return fmt.Sprintf(`(function () {
+  var generation = %d;
+  window.__greatlyricAutoplayGeneration = generation;
+  if (window.__greatlyricAutoplayTimer) { clearInterval(window.__greatlyricAutoplayTimer); }
   var tries = 0;
   var stable = 0;
   var timer = setInterval(function () {
+    if (window.__greatlyricAutoplayGeneration !== generation) { clearInterval(timer); return; }
     tries++;
     var v = document.querySelector('video');
     if (!v) {
@@ -499,18 +589,24 @@ const autoplayJS = `(function () {
         var p = v.play();
         if (p && p.catch) {
           p.catch(function () {
+            // Only the current navigation generation may use the toggle fallback.
+            if (window.__greatlyricAutoplayGeneration !== generation) { return; }
             var b = document.querySelector('#play-pause-button');
             if (b && v.paused) { (b.querySelector('button') || b).click(); }
           });
         }
       } catch (e) {
-        var b2 = document.querySelector('#play-pause-button');
-        if (b2 && v.paused) { (b2.querySelector('button') || b2).click(); }
+        if (window.__greatlyricAutoplayGeneration === generation) {
+          var b2 = document.querySelector('#play-pause-button');
+          if (b2 && v.paused) { (b2.querySelector('button') || b2).click(); }
+        }
       }
     }
     if (tries > 40) { clearInterval(timer); }
   }, 500);
-})();`
+  window.__greatlyricAutoplayTimer = timer;
+})();`, generation)
+}
 
 // probeJS is injected into the YouTube Music page. It reads Media Session
 // metadata and the <video> element, then posts compact JSON to Go. The page is

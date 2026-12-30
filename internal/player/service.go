@@ -340,8 +340,15 @@ func (s *Service) Snapshot() Snapshot {
 	return Snapshot{Player: s.last, Lyrics: s.lyricRes, Theme: s.palette, OffsetMS: offset, Playlists: playlists, Queue: s.queueSnapshotLocked(), ThemeDoc: s.activeThemeState(), Language: s.GetLanguage(), RicsID: s.activeRicsID}
 }
 
-// PlayPause toggles playback.
-func (s *Service) PlayPause() { s.ytm.PlayPause() }
+// PlayPause toggles playback from the freshest backend snapshot. Sending an
+// explicit desired state prevents rapid clicks and navigation rebuilds from
+// toggling the hidden player back and forth.
+func (s *Service) PlayPause() {
+	s.mu.Lock()
+	playing := s.last.Playing
+	s.mu.Unlock()
+	s.ytm.SetPlaying(!playing)
+}
 
 // Next skips to the next track in the edited queue order when a queue is
 // active, and falls back to YouTube Music's own next otherwise.
