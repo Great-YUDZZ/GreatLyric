@@ -126,7 +126,10 @@ export function ExportThemeToFile(id: string, dest: string): $CancellablePromise
 
 /**
  * FetchMarketplace downloads the index and returns the catalog merged with
- * local install state.
+ * local install state. The four Better Lyrics themes shipped with the app are
+ * always present as a builtin fallback; remote entries overlay them and
+ * remote takedowns remove them. Results are logged so a stale CDN cache is
+ * visible in the app log.
  */
 export function FetchMarketplace(): $CancellablePromise<theme$0.CatalogTheme[] | null> {
     return $Call.ByID(671383113);

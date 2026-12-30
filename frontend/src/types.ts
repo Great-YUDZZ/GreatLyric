@@ -56,6 +56,7 @@ export interface CatalogTheme {
   downloadUrl: string;
   updatedAt?: string;
   installed: boolean;
+  builtinIncluded?: boolean;
   installedVersion?: string;
   updateAvailable: boolean;
   removed: boolean;

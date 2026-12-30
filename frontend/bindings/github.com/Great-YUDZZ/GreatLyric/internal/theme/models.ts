@@ -3,6 +3,11 @@
 
 /**
  * CatalogTheme merges index metadata with local install state for the UI.
+ * 
+ * All fields are declared explicitly instead of embedding IndexEntry: the
+ * Wails binding generator flattens embedded structs for TypeScript, but its
+ * runtime serializer does not always do the same, which left the UI with
+ * entries missing id/name/kind and therefore rendering an empty catalog.
  */
 export interface CatalogTheme {
     "id": string;
@@ -19,6 +24,7 @@ export interface CatalogTheme {
     "updateAvailable": boolean;
     "removed": boolean;
     "removeReason"?: string;
+    "builtinIncluded"?: boolean;
 }
 
 /**

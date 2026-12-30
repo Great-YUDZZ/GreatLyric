@@ -33,15 +33,24 @@ func (s *Service) marketIndexURL() string {
 }
 
 // FetchMarketplace downloads the index and returns the catalog merged with
-// local install state.
+// local install state. The four Better Lyrics themes shipped with the app are
+// always present as a builtin fallback; remote entries overlay them and
+// remote takedowns remove them. Results are logged so a stale CDN cache is
+// visible in the app log.
 func (s *Service) FetchMarketplace() ([]theme.CatalogTheme, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	idx, err := theme.FetchIndex(ctx, s.marketHTTP(), s.marketIndexURL())
 	if err != nil {
-		return nil, err
+		log.Printf("marketplace: index fetch failed (%v), showing builtin catalog", err)
+		builtin := theme.BuildCatalog(theme.BuiltinMarketIndex(), s.marketHistory.List())
+		log.Printf("marketplace: builtin catalog has %d themes", len(builtin))
+		return builtin, nil
 	}
-	return theme.BuildCatalog(idx, s.marketHistory.List()), nil
+	merged := theme.MergeCatalogIndexes(theme.BuiltinMarketIndex(), idx)
+	catalog := theme.BuildCatalog(merged, s.marketHistory.List())
+	log.Printf("marketplace: index OK, %d themes in catalog", len(catalog))
+	return catalog, nil
 }
 
 // SearchMarketplace filters the catalog by name, author, or ID.

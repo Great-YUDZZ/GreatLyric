@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Search, Store, Trash2, TriangleAlert } from "lucide-react";
+import { Check, Download, RefreshCw, Search, Store, Trash2, TriangleAlert } from "lucide-react";
 import { Events } from "@wailsio/runtime";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { CatalogTheme, InstallRecord } from "../types";
@@ -136,6 +136,7 @@ export function MarketplaceView() {
                 <p className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>
                   {theme.author || t("anonymous")}
                   {theme.license ? ` · ${theme.license}` : ""} · {theme.kind === "lyric" ? t("marketKindLyric") : t("marketKindApp")}
+                  {theme.builtinIncluded ? ` · ${t("marketBuiltinLyric")}` : ""}
                 </p>
                 {theme.description && (
                   <p className="mt-2 line-clamp-3 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
@@ -156,6 +157,10 @@ export function MarketplaceView() {
                   {theme.removed ? (
                     <p className="text-[11px]" style={{ color: "var(--text-dim)" }}>
                       {t("marketRemovedSuffix")}
+                    </p>
+                  ) : theme.builtinIncluded ? (
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                      <Check size={12} /> {t("marketBuiltinLyric")}
                     </p>
                   ) : theme.installed ? (
                     <div className="flex flex-wrap items-center gap-2">

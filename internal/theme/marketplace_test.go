@@ -2,6 +2,7 @@ package theme
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,6 +82,84 @@ func TestInstallHistoryRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCatalogJSONIsFlatForUI(t *testing.T) {
+	// Regression: Wails flattened the TS type but the runtime payload nested
+	// the embedded IndexEntry, so the UI received entries without id/name.
+	catalog := BuildCatalog(BuiltinMarketIndex(), nil)
+	if len(catalog) != 4 {
+		t.Fatalf("builtin catalog = %d, want 4", len(catalog))
+	}
+	data, err := json.Marshal(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, e := range raw {
+		id, _ := e["id"].(string)
+		name, _ := e["name"].(string)
+		kind, _ := e["kind"].(string)
+		if id == "" || name == "" || kind != ThemeKindLyric {
+			t.Fatalf("flat fields missing in payload entry: %v", e)
+		}
+		if _, nested := e["IndexEntry"]; nested {
+			t.Fatalf("payload still nests IndexEntry: %v", e)
+		}
+		ids[id] = true
+	}
+	for _, want := range []string{"default", "material-pulse", "material-pulse-timeline", "sunset-fm"} {
+		if !ids[want] {
+			t.Fatalf("missing builtin theme %q in payload %v", want, ids)
+		}
+	}
+}
+
+func TestMergeCatalogIndexesBuiltinFallback(t *testing.T) {
+	empty := MarketIndex{Format: 1}
+	merged := MergeCatalogIndexes(BuiltinMarketIndex(), empty)
+	if len(merged.Themes) != 4 {
+		t.Fatalf("empty remote should keep 4 builtin themes, got %d", len(merged.Themes))
+	}
+	remote := MarketIndex{Format: 1, Themes: []IndexEntry{
+		{ID: "sunset-fm", Name: "Sunset FM Baru", Kind: ThemeKindLyric, DownloadURL: "https://example.com/sunset.rics"},
+		{ID: "extra-app", Name: "Extra", DownloadURL: "https://example.com/extra.gltheme"},
+	}}
+	merged = MergeCatalogIndexes(BuiltinMarketIndex(), remote)
+	if len(merged.Themes) != 5 {
+		t.Fatalf("merged = %d, want 5: %+v", len(merged.Themes), merged.Themes)
+	}
+	byID := map[string]IndexEntry{}
+	for _, e := range merged.Themes {
+		byID[e.ID] = e
+	}
+	if byID["sunset-fm"].Name != "Sunset FM Baru" {
+		t.Fatal("remote metadata should win over builtin")
+	}
+	// Takedowns remove builtin entries entirely.
+	removed := MarketIndex{Format: 1, Takedowns: []Takedown{{ID: "default"}}}
+	merged = MergeCatalogIndexes(BuiltinMarketIndex(), removed)
+	for _, e := range merged.Themes {
+		if e.ID == "default" {
+			t.Fatal("taken-down builtin must be removed from merged catalog")
+		}
+	}
+}
+
+func TestBuildCatalogBuiltinIncludedFlag(t *testing.T) {
+	catalog := BuildCatalog(BuiltinMarketIndex(), nil)
+	for _, c := range catalog {
+		if !c.BuiltinIncluded {
+			t.Fatalf("%q should be marked builtinIncluded", c.ID)
+		}
+		if c.Installed {
+			t.Fatalf("%q must not pretend to be marketplace-installed", c.ID)
+		}
+	}
+}
+
 func TestFetchAndDownloadOverHTTPS(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/index.json", func(w http.ResponseWriter, r *http.Request) {
@@ -104,5 +183,8 @@ func TestFetchAndDownloadOverHTTPS(t *testing.T) {
 	}
 	if !strings.Contains(DefaultMarketplaceIndexURL, "githubusercontent.com") {
 		t.Fatal("default index URL should be the GitHub raw content host")
+	}
+	if !strings.Contains(DefaultMarketplaceIndexURL, "cachebust=") {
+		t.Fatal("default index URL should carry a cache buster")
 	}
 }
