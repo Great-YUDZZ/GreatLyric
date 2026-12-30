@@ -43,30 +43,63 @@ func TestParsePlaylistID(t *testing.T) {
 	}
 }
 
-func TestLoadTargetLockedDeduplicates(t *testing.T) {
+func TestRequestLoadCoalescesWhileLoading(t *testing.T) {
 	c := New()
-	target := "https://music.youtube.com/watch?v=aaaaaaaaaaa&list=PLtest123"
+	a := "https://music.youtube.com/watch?v=aaaaaaaaaaa&list=PLtest123"
+	b := "https://music.youtube.com/watch?v=bbbbbbbbbbb&list=PLtest123"
+	d := "https://music.youtube.com/watch?v=ccccccccccc&list=PLtest123"
 
 	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// First navigation loads immediately.
+	if got := c.requestLoadLocked(a); got != a {
+		t.Fatalf("first load = %q, want %q", got, a)
+	}
+	if !c.loading || c.inflightURL != a {
+		t.Fatalf("state after first load: loading=%v inflight=%q", c.loading, c.inflightURL)
+	}
+	// While loading, further navigations coalesce (latest wins) instead
+	// of cancelling the in-flight load with another SetURL.
+	if got := c.requestLoadLocked(b); got != "" {
+		t.Fatalf("coalesced load b = %q, want deferred", got)
+	}
+	if got := c.requestLoadLocked(d); got != "" {
+		t.Fatalf("coalesced load d = %q, want deferred", got)
+	}
+	if c.pendingTarget != d {
+		t.Fatalf("pendingTarget = %q, want latest %q", c.pendingTarget, d)
+	}
+	// Asking for the in-flight target again drops the pending one.
+	if got := c.requestLoadLocked(a); got != "" {
+		t.Fatalf("in-flight duplicate = %q, want deferred", got)
+	}
+	if c.pendingTarget != "" {
+		t.Fatalf("pendingTarget must be dropped, got %q", c.pendingTarget)
+	}
+	// Coalesce b again, then finish a: b must be applied next.
+	if got := c.requestLoadLocked(b); got != "" {
+		t.Fatalf("coalesced load b = %q, want deferred", got)
+	}
+	if next := c.finishLoadLocked(); next != b {
+		t.Fatalf("finishLoadLocked = %q, want %q", next, b)
+	}
+	if c.loadedURL != a || c.inflightURL != b || !c.loading {
+		t.Fatalf("after finish: loaded=%q inflight=%q loading=%v", c.loadedURL, c.inflightURL, c.loading)
+	}
+	// Finish b with nothing pending.
+	if next := c.finishLoadLocked(); next != "" {
+		t.Fatalf("finish without pending = %q, want empty", next)
+	}
+	// Same target as the loaded page is deduped while autoplay is
+	// pending or the navigation is fresh; after settling it loads again.
 	c.pendingAutoplay = true
-	if !c.loadTargetLocked(target) {
-		t.Fatal("first load must proceed")
+	if got := c.requestLoadLocked(b); got != "" {
+		t.Fatalf("loaded duplicate = %q, want deduped", got)
 	}
-	if c.currentURL != target {
-		t.Fatalf("currentURL = %q", c.currentURL)
-	}
-	if c.loadTargetLocked(target) {
-		t.Fatal("duplicate load while autoplay pending must be suppressed")
-	}
-	// Once the load has settled and autoplay was consumed, the same
-	// target may load again (explicit replay after >3s).
 	c.pendingAutoplay = false
 	c.lastNavAt = time.Now().Add(-10 * time.Second)
-	if !c.loadTargetLocked(target) {
-		t.Fatal("settled duplicate should load again")
+	if got := c.requestLoadLocked(b); got != b {
+		t.Fatalf("settled duplicate = %q, want load", got)
 	}
-	if c.loadTargetLocked("https://music.youtube.com/watch?v=bbbbbbbbbbb") != true {
-		t.Fatal("different target must always load")
-	}
-	c.mu.Unlock()
 }

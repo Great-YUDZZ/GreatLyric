@@ -76,8 +76,20 @@ type Controller struct {
 	navGeneration   uint64
 	currentURL      string
 	lastNavAt       time.Time
+	// Navigation serialization state. Rapid SetURL calls while a page
+	// load is still in flight cancel each other in WebKitGTK and can
+	// wedge the hidden page in a never-finishing load (no
+	// WindowLoadFinished, no probe, dead controls). Loads are therefore
+	// serialized: while loading, only the latest target is kept as
+	// pendingTarget and applied when the current load finishes.
+	loading         bool
+	loadingSince    time.Time
+	inflightURL     string
+	loadedURL       string
+	pendingTarget   string
 	last            State
 	lastMsgAt       time.Time
+	lastProbeNudge  time.Time
 	allowClose      atomic.Bool
 	pendingPlaylist string
 
@@ -147,9 +159,20 @@ func (c *Controller) Start(app *application.App) {
 		}
 		c.navigated = true
 		c.navigateLocked("https://music.youtube.com")
+		c.inflightURL = "https://music.youtube.com"
+		c.loading = true
+		c.loadingSince = time.Now()
 		c.mu.Unlock()
 		log.Printf("ytm: runtime ready, loading YouTube Music")
 		c.win.SetURL("https://music.youtube.com")
+	})
+	c.win.OnWindowEvent(events.Linux.WindowLoadStarted, func(event *application.WindowEvent) {
+		c.mu.Lock()
+		if !c.loading {
+			c.loading = true
+			c.loadingSince = time.Now()
+		}
+		c.mu.Unlock()
 	})
 	c.win.OnWindowEvent(events.Linux.WindowLoadFinished, func(event *application.WindowEvent) {
 		c.mu.Lock()
@@ -157,6 +180,12 @@ func (c *Controller) Start(app *application.App) {
 		autoplay := c.pendingAutoplay
 		generation := c.navGeneration
 		c.pendingAutoplay = false
+		next := c.finishLoadLocked()
+		if next != "" {
+			// A coalesced navigation follows this page; arm autoplay
+			// for it (consumed by its own load-finished handler).
+			c.pendingAutoplay = true
+		}
 		c.mu.Unlock()
 		if !navigated {
 			return
@@ -167,7 +196,12 @@ func (c *Controller) Start(app *application.App) {
 			log.Printf("ytm: ensuring playback after navigation generation=%d", generation)
 			c.win.ExecJS(autoplayJS(generation))
 		}
+		if next != "" {
+			log.Printf("ytm: applying coalesced navigation %q", next)
+			c.win.SetURL(next)
+		}
 	})
+	go c.watchdog()
 }
 
 // HandleRaw validates and handles raw messages from the webview. It is wired to
@@ -245,9 +279,13 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		c.mu.Lock()
 		cb := c.onPlaylist
 		pending := c.pendingPlaylist
-		if pending != "" && pending == st.PlaylistID && complete {
+		wasPending := pending != "" && pending == st.PlaylistID && complete
+		if wasPending {
 			c.pendingPlaylist = ""
 		}
+		c.lastMsgAt = time.Now()
+		genBefore := c.navGeneration
+		urlBefore := c.currentURL
 		c.mu.Unlock()
 		log.Printf("ytm: playlist scan id=%q items=%d complete=%v", st.PlaylistID, len(st.Items), complete)
 		for i, item := range st.Items {
@@ -259,7 +297,7 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 		if cb != nil {
 			cb(PlaylistContents{ID: st.PlaylistID, Items: st.Items})
 		}
-		if pending != "" && pending == st.PlaylistID && complete {
+		if wasPending {
 			watch := "https://music.youtube.com/watch?list=" + url.QueryEscape(pending)
 			c.mu.Lock()
 			// The callback may already have navigated (for example a
@@ -267,16 +305,15 @@ func (c *Controller) HandleRaw(window application.Window, message string, origin
 			// when it still owns the navigation, and arm autoplay for
 			// the watch page: the playlist page load consumed the
 			// earlier autoplay flag, which left playback paused at 0.
-			if c.pendingPlaylist == pending && c.currentURL != watch {
-				c.pendingPlaylist = ""
+			callbackNavigated := c.navGeneration != genBefore || c.pendingTarget != "" || c.currentURL != urlBefore
+			var loadURL string
+			if !callbackNavigated {
 				c.pendingAutoplay = true
-				loaded := c.loadTargetLocked(watch)
-				c.mu.Unlock()
-				if loaded {
-					c.win.SetURL(watch)
-				}
-			} else {
-				c.mu.Unlock()
+				loadURL = c.requestLoadLocked(watch)
+			}
+			c.mu.Unlock()
+			if loadURL != "" {
+				c.win.SetURL(loadURL)
 			}
 		}
 		return
@@ -418,15 +455,121 @@ func (c *Controller) navigateLocked(target string) {
 	c.navGeneration++
 }
 
-// loadTargetLocked loads target unless the same navigation is already in
-// flight or already on screen. Rapid UI mounts/clicks used to reload the page
-// repeatedly, leaving the player at position 0 paused. Caller holds mu.
-func (c *Controller) loadTargetLocked(target string) bool {
-	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
-		return false
-	}
+// beginLoadLocked marks target as the in-flight load. Caller holds mu.
+func (c *Controller) beginLoadLocked(target string) {
 	c.navigateLocked(target)
-	return true
+	c.inflightURL = target
+	c.loading = true
+	c.loadingSince = time.Now()
+}
+
+// requestLoadLocked decides the next navigation. It returns the URL to pass
+// to SetURL now, or "" when the navigation must wait: either it is a
+// duplicate of the loaded/in-flight target, or a load is already in flight
+// (repeated SetURL calls cancel each other's loads in WebKitGTK and wedge
+// the page in a never-finishing load). While loading, only the latest
+// target is kept as pendingTarget and applied by finishLoadLocked.
+// Caller holds mu.
+func (c *Controller) requestLoadLocked(target string) string {
+	if c.loading {
+		if target == c.inflightURL {
+			// Latest intent is the page already loading.
+			c.pendingTarget = ""
+			c.currentURL = target
+			return ""
+		}
+		if target == c.pendingTarget {
+			return ""
+		}
+		c.pendingTarget = target
+		c.currentURL = target
+		c.lastNavAt = time.Now()
+		log.Printf("ytm: navigation %q coalesced behind in-flight load %q", target, c.inflightURL)
+		return ""
+	}
+	if target == c.loadedURL && target != "" && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
+		return ""
+	}
+	c.beginLoadLocked(target)
+	return target
+}
+
+// finishLoadLocked records a finished page load and returns the coalesced
+// pending target to load next ("" when there is none). Caller holds mu.
+func (c *Controller) finishLoadLocked() string {
+	if c.inflightURL != "" {
+		c.loadedURL = c.inflightURL
+	}
+	c.inflightURL = ""
+	c.loading = false
+	target := c.pendingTarget
+	c.pendingTarget = ""
+	if target == "" || target == c.loadedURL {
+		return ""
+	}
+	c.beginLoadLocked(target)
+	return target
+}
+
+// watchdog recovers a hidden page whose load never finishes or whose probe
+// goes silent (both observed after rapid skip/shuffle clicks wedged
+// WebKitGTK loads): a wedged load is restarted at the latest target, a
+// silent probe is re-injected once and then the page is reloaded.
+func (c *Controller) watchdog() {
+	for {
+		time.Sleep(2 * time.Second)
+		if c.win == nil {
+			continue
+		}
+		now := time.Now()
+		c.mu.Lock()
+		if c.loading {
+			if now.Sub(c.loadingSince) > 10*time.Second {
+				target := c.pendingTarget
+				if target == "" {
+					target = c.inflightURL
+				}
+				if target == "" {
+					target = c.currentURL
+				}
+				c.pendingTarget = ""
+				c.inflightURL = ""
+				c.loading = false
+				if target != "" {
+					c.beginLoadLocked(target)
+					c.mu.Unlock()
+					log.Printf("ytm: watchdog reload wedged load %q", target)
+					c.win.SetURL(target)
+					continue
+				}
+			}
+			c.mu.Unlock()
+			continue
+		}
+		stale := c.navigated && c.currentURL != "" && !c.lastMsgAt.IsZero() && now.Sub(c.lastMsgAt) > 12*time.Second
+		if !stale {
+			c.mu.Unlock()
+			continue
+		}
+		if c.lastProbeNudge.IsZero() || now.Sub(c.lastProbeNudge) > 12*time.Second {
+			if !c.lastProbeNudge.IsZero() && c.lastMsgAt.Before(c.lastProbeNudge) {
+				// Already nudged once and still silent: reload.
+				target := c.currentURL
+				c.lastProbeNudge = now
+				c.beginLoadLocked(target)
+				c.mu.Unlock()
+				log.Printf("ytm: watchdog reload silent page %q", target)
+				c.win.SetURL(target)
+				continue
+			}
+			c.lastProbeNudge = now
+			c.mu.Unlock()
+			log.Printf("ytm: watchdog re-injecting probe")
+			c.win.ExecJS(c.injectJS)
+			continue
+		}
+		c.mu.Unlock()
+	}
 }
 
 // PlayPlaylist opens a playlist page briefly to scan its contents, then starts
@@ -452,14 +595,12 @@ func (c *Controller) PlayPlaylist(id string) error {
 	}
 	c.pendingPlaylist = id
 	c.pendingAutoplay = true
-	if !c.loadTargetLocked(target) {
-		c.mu.Unlock()
-		log.Printf("ytm: play playlist target unchanged %q", id)
-		return nil
-	}
+	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
-	log.Printf("ytm: play playlist %q", id)
-	c.win.SetURL(target)
+	log.Printf("ytm: play playlist %q navigate=%v", id, loadURL != "")
+	if loadURL != "" {
+		c.win.SetURL(loadURL)
+	}
 
 	go func(id string) {
 		time.Sleep(8 * time.Second)
@@ -471,12 +612,11 @@ func (c *Controller) PlayPlaylist(id string) error {
 		}
 		c.pendingPlaylist = ""
 		c.pendingAutoplay = true
-		if !c.loadTargetLocked(watch) {
-			c.mu.Unlock()
-			return
-		}
+		loadURL := c.requestLoadLocked(watch)
 		c.mu.Unlock()
-		c.win.SetURL(watch)
+		if loadURL != "" {
+			c.win.SetURL(loadURL)
+		}
 	}(id)
 	return nil
 }
@@ -497,18 +637,13 @@ func (c *Controller) PlayVideo(videoID, playlistID string) error {
 		target += "&list=" + url.QueryEscape(playlistID)
 	}
 	c.mu.Lock()
-	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
-		c.mu.Unlock()
-		log.Printf("ytm: play video already navigating %q, ignoring duplicate", videoID)
-		return nil
-	}
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
-	loaded := c.loadTargetLocked(target)
+	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
-	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loaded)
-	if loaded {
-		c.win.SetURL(target)
+	log.Printf("ytm: play video %q list %q navigate=%v", videoID, playlistID, loadURL != "")
+	if loadURL != "" {
+		c.win.SetURL(loadURL)
 	}
 	return nil
 }
@@ -523,18 +658,13 @@ func (c *Controller) PlayPlaylistDirect(id string) error {
 	}
 	target := "https://music.youtube.com/watch?list=" + url.QueryEscape(id)
 	c.mu.Lock()
-	if c.currentURL == target && (c.pendingAutoplay || time.Since(c.lastNavAt) < 3*time.Second) {
-		c.mu.Unlock()
-		log.Printf("ytm: play playlist direct already navigating %q, ignoring duplicate", id)
-		return nil
-	}
 	c.pendingPlaylist = ""
 	c.pendingAutoplay = true
-	loaded := c.loadTargetLocked(target)
+	loadURL := c.requestLoadLocked(target)
 	c.mu.Unlock()
-	log.Printf("ytm: play playlist direct %q navigate=%v", id, loaded)
-	if loaded {
-		c.win.SetURL(target)
+	log.Printf("ytm: play playlist direct %q navigate=%v", id, loadURL != "")
+	if loadURL != "" {
+		c.win.SetURL(loadURL)
 	}
 	return nil
 }
