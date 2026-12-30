@@ -87,6 +87,10 @@ type Controller struct {
 	inflightURL     string
 	loadedURL       string
 	pendingTarget   string
+	desiredURL      string // URL a recreated window must load first
+	wedgeStrikes    int    // consecutive wedged loads; reset on load finish
+	winSeq          int
+	watchdogStarted bool
 	last            State
 	lastMsgAt       time.Time
 	lastProbeNudge  time.Time
@@ -131,9 +135,16 @@ func (c *Controller) SetOnPlaylist(fn func(PlaylistContents)) {
 // so the Wails runtime becomes ready (ExecJS queues until then), then navigates
 // to YouTube Music.
 func (c *Controller) Start(app *application.App) {
+	c.mu.Lock()
 	c.app = app
-	c.win = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:   "ytm",
+	c.winSeq++
+	seq := c.winSeq
+	startWatchdog := !c.watchdogStarted
+	c.watchdogStarted = true
+	c.mu.Unlock()
+
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:   fmt.Sprintf("ytm-%d", seq),
 		Title:  "YouTube Music",
 		URL:    "wails://localhost/yt-bootstrap",
 		Width:  1280,
@@ -141,7 +152,11 @@ func (c *Controller) Start(app *application.App) {
 		Hidden: true,
 		Zoom:   1.0,
 	})
-	c.win.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+	c.mu.Lock()
+	c.win = win
+	c.mu.Unlock()
+
+	win.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if c.allowClose.Load() {
 			return
 		}
@@ -149,24 +164,28 @@ func (c *Controller) Start(app *application.App) {
 		// playing and the UI can show it again.
 		log.Printf("ytm: close requested, hiding instead")
 		e.Cancel()
-		c.win.Hide()
+		win.Hide()
 	})
-	c.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(event *application.WindowEvent) {
+	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(event *application.WindowEvent) {
 		c.mu.Lock()
 		if c.navigated {
 			c.mu.Unlock()
 			return
 		}
 		c.navigated = true
-		c.navigateLocked("https://music.youtube.com")
-		c.inflightURL = "https://music.youtube.com"
+		dest := c.desiredURL
+		if dest == "" {
+			dest = "https://music.youtube.com"
+		}
+		c.navigateLocked(dest)
+		c.inflightURL = dest
 		c.loading = true
 		c.loadingSince = time.Now()
 		c.mu.Unlock()
-		log.Printf("ytm: runtime ready, loading YouTube Music")
-		c.win.SetURL("https://music.youtube.com")
+		log.Printf("ytm: runtime ready, loading %q", dest)
+		win.SetURL(dest)
 	})
-	c.win.OnWindowEvent(events.Linux.WindowLoadStarted, func(event *application.WindowEvent) {
+	win.OnWindowEvent(events.Linux.WindowLoadStarted, func(event *application.WindowEvent) {
 		c.mu.Lock()
 		if !c.loading {
 			c.loading = true
@@ -174,12 +193,13 @@ func (c *Controller) Start(app *application.App) {
 		}
 		c.mu.Unlock()
 	})
-	c.win.OnWindowEvent(events.Linux.WindowLoadFinished, func(event *application.WindowEvent) {
+	win.OnWindowEvent(events.Linux.WindowLoadFinished, func(event *application.WindowEvent) {
 		c.mu.Lock()
 		navigated := c.navigated
 		autoplay := c.pendingAutoplay
 		generation := c.navGeneration
 		c.pendingAutoplay = false
+		c.wedgeStrikes = 0
 		next := c.finishLoadLocked()
 		if next != "" {
 			// A coalesced navigation follows this page; arm autoplay
@@ -191,17 +211,51 @@ func (c *Controller) Start(app *application.App) {
 			return
 		}
 		log.Printf("ytm: page loaded, injecting probe script")
-		c.win.ExecJS(c.injectJS)
+		win.ExecJS(c.injectJS)
 		if autoplay {
 			log.Printf("ytm: ensuring playback after navigation generation=%d", generation)
-			c.win.ExecJS(autoplayJS(generation))
+			win.ExecJS(autoplayJS(generation))
 		}
 		if next != "" {
 			log.Printf("ytm: applying coalesced navigation %q", next)
-			c.win.SetURL(next)
+			win.SetURL(next)
 		}
 	})
-	go c.watchdog()
+	if startWatchdog {
+		go c.watchdog()
+	}
+}
+
+// recreateWindow replaces the hidden window with a fresh one (new
+// WebKitWebProcess) and loads target in it. This is the last-resort
+// recovery for a wedged load: reloads through the old webview do not
+// complete once it is stuck, but a fresh window loads normally. Login
+// cookies persist in the shared persistent cookie storage.
+func (c *Controller) recreateWindow(target string) {
+	c.mu.Lock()
+	app := c.app
+	old := c.win
+	c.desiredURL = target
+	c.navigated = false
+	c.loading = false
+	c.inflightURL = ""
+	c.loadedURL = ""
+	c.pendingTarget = ""
+	c.lastMsgAt = time.Time{}
+	c.lastProbeNudge = time.Time{}
+	c.wedgeStrikes = 0
+	c.pendingAutoplay = true
+	c.mu.Unlock()
+
+	log.Printf("ytm: watchdog recreating hidden window for %q", target)
+	if old != nil {
+		c.allowClose.Store(true)
+		old.Close()
+		c.allowClose.Store(false)
+	}
+	if app != nil {
+		c.Start(app)
+	}
 }
 
 // HandleRaw validates and handles raw messages from the webview. It is wired to
@@ -513,18 +567,25 @@ func (c *Controller) finishLoadLocked() string {
 
 // watchdog recovers a hidden page whose load never finishes or whose probe
 // goes silent (both observed after rapid skip/shuffle clicks wedged
-// WebKitGTK loads): a wedged load is restarted at the latest target, a
-// silent probe is re-injected once and then the page is reloaded.
+// WebKitGTK loads). Recovery escalates: a wedged load is first
+// force-reloaded in place; if that load also wedges, the hidden window is
+// recreated with a fresh web process. A silent probe is re-injected once
+// and then force-reloaded.
 func (c *Controller) watchdog() {
 	for {
 		time.Sleep(2 * time.Second)
-		if c.win == nil {
+		c.mu.Lock()
+		win := c.win
+		c.mu.Unlock()
+		if win == nil {
 			continue
 		}
 		now := time.Now()
 		c.mu.Lock()
 		if c.loading {
 			if now.Sub(c.loadingSince) > 10*time.Second {
+				c.wedgeStrikes++
+				strikes := c.wedgeStrikes
 				target := c.pendingTarget
 				if target == "" {
 					target = c.inflightURL
@@ -532,16 +593,22 @@ func (c *Controller) watchdog() {
 				if target == "" {
 					target = c.currentURL
 				}
-				c.pendingTarget = ""
-				c.inflightURL = ""
-				c.loading = false
-				if target != "" {
-					c.beginLoadLocked(target)
+				inflight := c.inflightURL
+				if strikes >= 2 {
 					c.mu.Unlock()
-					log.Printf("ytm: watchdog reload wedged load %q", target)
-					c.win.SetURL(target)
+					if target != "" {
+						log.Printf("ytm: watchdog strike %d, recreating window for %q", strikes, target)
+						c.recreateWindow(target)
+					}
 					continue
 				}
+				// First strike: force-reload the in-flight page and
+				// keep any coalesced target for when it finishes.
+				c.loadingSince = now
+				c.mu.Unlock()
+				log.Printf("ytm: watchdog force-reloading wedged load %q (strike %d)", inflight, strikes)
+				win.ForceReload()
+				continue
 			}
 			c.mu.Unlock()
 			continue
@@ -553,19 +620,21 @@ func (c *Controller) watchdog() {
 		}
 		if c.lastProbeNudge.IsZero() || now.Sub(c.lastProbeNudge) > 12*time.Second {
 			if !c.lastProbeNudge.IsZero() && c.lastMsgAt.Before(c.lastProbeNudge) {
-				// Already nudged once and still silent: reload.
+				// Already nudged once and still silent: force-reload.
+				// If that wedged load also never finishes, the
+				// loading branch above escalates to recreation.
 				target := c.currentURL
 				c.lastProbeNudge = now
 				c.beginLoadLocked(target)
 				c.mu.Unlock()
-				log.Printf("ytm: watchdog reload silent page %q", target)
-				c.win.SetURL(target)
+				log.Printf("ytm: watchdog force-reloading silent page %q", target)
+				win.ForceReload()
 				continue
 			}
 			c.lastProbeNudge = now
 			c.mu.Unlock()
 			log.Printf("ytm: watchdog re-injecting probe")
-			c.win.ExecJS(c.injectJS)
+			win.ExecJS(c.injectJS)
 			continue
 		}
 		c.mu.Unlock()

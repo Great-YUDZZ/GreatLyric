@@ -103,3 +103,38 @@ func TestRequestLoadCoalescesWhileLoading(t *testing.T) {
 		t.Fatalf("settled duplicate = %q, want load", got)
 	}
 }
+
+func TestRecreateWindowPreparesFreshState(t *testing.T) {
+	c := New()
+	c.mu.Lock()
+	c.navigated = true
+	c.loading = true
+	c.inflightURL = "https://music.youtube.com/watch?v=aaaaaaaaaaa"
+	c.loadedURL = "https://music.youtube.com/watch?v=bbbbbbbbbbb"
+	c.pendingTarget = "https://music.youtube.com/watch?v=ccccccccccc"
+	c.lastMsgAt = time.Now()
+	c.wedgeStrikes = 3
+	c.mu.Unlock()
+
+	target := "https://music.youtube.com/watch?v=ccccccccccc&list=PLtest123"
+	c.recreateWindow(target) // no app/window in tests: state prep only
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.desiredURL != target {
+		t.Fatalf("desiredURL = %q, want %q", c.desiredURL, target)
+	}
+	if c.navigated || c.loading || c.inflightURL != "" || c.loadedURL != "" || c.pendingTarget != "" {
+		t.Fatalf("stale navigation state after recreate: navigated=%v loading=%v inflight=%q loaded=%q pending=%q",
+			c.navigated, c.loading, c.inflightURL, c.loadedURL, c.pendingTarget)
+	}
+	if c.wedgeStrikes != 0 {
+		t.Fatalf("wedgeStrikes = %d, want reset", c.wedgeStrikes)
+	}
+	if !c.pendingAutoplay {
+		t.Fatal("recreated window must autoplay its first page")
+	}
+	if !c.lastMsgAt.IsZero() {
+		t.Fatal("lastMsgAt must reset so the watchdog does not nudge during bootstrap")
+	}
+}
