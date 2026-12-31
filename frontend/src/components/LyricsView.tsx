@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { ListMusic } from "lucide-react";
 import type { LyricsResult, PlayerState, QueueSnapshot } from "../types";
 import { AlbumCard } from "./AlbumCard";
 import { LyricsStage } from "./LyricsStage";
 import { PlayerDock } from "./PlayerDock";
 import { QueuePanel } from "./QueuePanel";
-import { useLanguage } from "../i18n/LanguageContext";
 
 interface LyricsViewProps {
   immersive: boolean;
@@ -23,6 +21,7 @@ interface LyricsViewProps {
   onReorderQueue: (entryIDs: string[]) => void;
   onResetQueue: () => void;
   onShuffleQueue: () => void;
+  onCycleRepeat: () => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -30,8 +29,7 @@ interface LyricsViewProps {
 }
 
 export function LyricsView(props: LyricsViewProps) {
-  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onShuffleQueue, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
-  const { t } = useLanguage();
+  const { immersive, player, lyrics, positionSec, getPosition, offsetMs, queue, onChangeOffset, onSeek, onPlayQueueEntry, onRemoveQueueEntry, onReorderQueue, onResetQueue, onShuffleQueue, onCycleRepeat, onPlayPause, onNext, onPrevious, onOpenYouTube } = props;
   const [queueOpen, setQueueOpen] = useState(false);
 
   if (immersive) {
@@ -53,26 +51,25 @@ export function LyricsView(props: LyricsViewProps) {
 
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-5">
-      <section className="flex min-h-0 flex-col justify-center gap-5">
-        <AlbumCard player={player} positionSec={positionSec} onSeek={onSeek} />
-        <PlayerDock
-          player={player}
-          offsetMs={offsetMs}
-          onChangeOffset={onChangeOffset}
-          onPlayPause={onPlayPause}
-          onNext={onNext}
-          onPrevious={onPrevious}
-        />
+      <section className="flex min-h-0 flex-col justify-center">
+        <div className="glass rounded-[32px] p-5">
+          <AlbumCard player={player} positionSec={positionSec} onSeek={onSeek} />
+          <PlayerDock
+            player={player}
+            offsetMs={offsetMs}
+            repeat={queue.repeat || 0}
+            queueOpen={queueOpen}
+            onChangeOffset={onChangeOffset}
+            onPlayPause={onPlayPause}
+            onNext={onNext}
+            onPrevious={onPrevious}
+            onShuffle={onShuffleQueue}
+            onCycleRepeat={onCycleRepeat}
+            onToggleQueue={() => setQueueOpen((open) => !open)}
+          />
+        </div>
       </section>
       <section className="glass-stage relative min-h-0 rounded-[28px] p-7">
-        <button
-          onClick={() => setQueueOpen((open) => !open)}
-          className="absolute right-5 top-5 z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:bg-white/10"
-          style={{ border: "1px solid var(--border)" }}
-        >
-          <ListMusic size={12} />
-          {t("queue")}
-        </button>
         <LyricsStage
           lyrics={lyrics}
           player={player}

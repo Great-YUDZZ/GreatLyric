@@ -3,7 +3,7 @@ import { Events } from "@wailsio/runtime";
 import * as PlayerService from "../../bindings/github.com/Great-YUDZZ/GreatLyric/internal/player/service";
 import type { QueueSnapshot } from "../types";
 
-const EMPTY: QueueSnapshot = { playlistId: "", active: false, currentIndex: -1, edited: false, entries: [] };
+const EMPTY: QueueSnapshot = { playlistId: "", active: false, currentIndex: -1, edited: false, repeat: 0, entries: [] };
 
 /** useQueue follows the backend-owned session queue. */
 export function useQueue() {

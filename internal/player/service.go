@@ -72,6 +72,7 @@ type Service struct {
 	// playlist scan arrived; the first seeded queue is shuffled before its
 	// first track plays.
 	queueShufflePending bool
+	repeatMode          int // RepeatOff, RepeatAll or RepeatOne (session only)
 
 	playlistCachePath string
 	cacheTimes        map[string]time.Time

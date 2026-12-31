@@ -89,6 +89,8 @@ export interface QueueSnapshot {
   active: boolean;
   currentIndex: number;
   edited: boolean;
+  /** Repeat mode: 0 off, 1 repeat playlist, 2 repeat one song. */
+  repeat: number;
   entries: QueueEntry[];
 }
 

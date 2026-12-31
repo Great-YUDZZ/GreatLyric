@@ -81,6 +81,16 @@ export function ConnectGoogle(): $CancellablePromise<void> {
 }
 
 /**
+ * CycleRepeat rotates the repeat mode off -> playlist -> one -> off and
+ * returns the new mode. It applies to the session queue: RepeatAll wraps
+ * to the first entry at the end (manual skip included), RepeatOne
+ * replays the current entry when it ends naturally.
+ */
+export function CycleRepeat(): $CancellablePromise<number> {
+    return $Call.ByID(1948072467);
+}
+
+/**
  * DeleteLocalLRC removes the stored LRC for a track.
  */
 export function DeleteLocalLRC(title: string, artist: string, durationSec: number): $CancellablePromise<void> {

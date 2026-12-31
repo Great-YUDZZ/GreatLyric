@@ -334,6 +334,56 @@ func TestQueueResyncsWhenNavigationNeverLands(t *testing.T) {
 	}
 }
 
+func TestCycleRepeatRotatesModes(t *testing.T) {
+	s := newQueueService()
+	if got := s.CycleRepeat(); got != RepeatAll || s.GetQueue().Repeat != RepeatAll {
+		t.Fatalf("first cycle = %d, snapshot repeat = %d, want %d", got, s.GetQueue().Repeat, RepeatAll)
+	}
+	if got := s.CycleRepeat(); got != RepeatOne || s.GetQueue().Repeat != RepeatOne {
+		t.Fatalf("second cycle = %d, snapshot repeat = %d, want %d", got, s.GetQueue().Repeat, RepeatOne)
+	}
+	if got := s.CycleRepeat(); got != RepeatOff || s.GetQueue().Repeat != RepeatOff {
+		t.Fatalf("third cycle = %d, snapshot repeat = %d, want %d", got, s.GetQueue().Repeat, RepeatOff)
+	}
+}
+
+func TestRepeatOneRedirectsAfterNaturalEnd(t *testing.T) {
+	s := newQueueService()
+	s.mu.Lock()
+	s.queueIndex = 0 // A playing
+	s.repeatMode = RepeatOne
+	s.mu.Unlock()
+
+	// A ends; YouTube auto-plays B. Repeat-one must try to replay A
+	// (no window in tests, so PlayVideo fails and the queue falls back
+	// to syncing with the arrived track B).
+	prev := ytm.State{VideoID: "aaaaaaaaaaa", DurationSec: 100, PositionSec: 99.5}
+	st := ytm.State{VideoID: "bbbbbbbbbbb"}
+	s.onTrackChanged(prev, st)
+	snap := s.GetQueue()
+	if snap.CurrentIndex != 1 || snap.Entries[snap.CurrentIndex].Title != "B" {
+		t.Fatalf("expected fallback sync to arrived B at index 1, got %+v", snap)
+	}
+}
+
+func TestRepeatAllAtQueueEndOutsideTrack(t *testing.T) {
+	s := newQueueService()
+	s.mu.Lock()
+	s.queueIndex = 3 // D, last entry
+	s.repeatMode = RepeatAll
+	s.mu.Unlock()
+
+	// D ends; YouTube moves outside the queue. Repeat-all tries to wrap
+	// to the first entry (fails without a window, queue deactivates in
+	// the fallback instead of staying active pointing at D).
+	prev := ytm.State{VideoID: "ddddddddddd", DurationSec: 130, PositionSec: 129.5}
+	st := ytm.State{VideoID: "zzzzzzzzzzz"}
+	s.onTrackChanged(prev, st)
+	if snap := s.GetQueue(); snap.Active {
+		t.Fatalf("expected deactivated queue after failed wrap, got %+v", snap)
+	}
+}
+
 func TestMergePlaylistContentsKeepsCompleteFields(t *testing.T) {
 	old := queueContents()
 	next := queueContents()

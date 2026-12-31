@@ -29,6 +29,7 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
 
   const hasCurrent = queue.currentIndex >= 0 && queue.currentIndex < queue.entries.length;
   const current = hasCurrent ? queue.entries[queue.currentIndex] : undefined;
+  const played = hasCurrent ? queue.entries.slice(0, queue.currentIndex) : [];
   const upcoming = hasCurrent ? queue.entries.slice(queue.currentIndex + 1) : queue.entries;
   const upcomingSec = upcoming.reduce((sum, e) => sum + (e.durationSec || 0), 0);
   const empty = !queue.active || queue.entries.length === 0;
@@ -100,19 +101,58 @@ export function QueuePanel({ open, onClose, queue, onPlayEntry, onRemoveEntry, o
           </p>
         ) : (
           <>
+            {played.length > 0 && (
+              <>
+                <div className="label-xs px-1">
+                  {t("queuePlayed")} <span className="mono normal-case tracking-normal">({played.length})</span>
+                </div>
+                <div className="mt-1.5 flex flex-col gap-0.5">
+                  {played.map((entry) => (
+                    <button
+                      key={entry.id}
+                      onClick={() => onPlayEntry(entry.id)}
+                      title={t("queuePlayHint")}
+                      className="flex w-full items-center gap-2.5 rounded-[14px] px-2 py-1.5 text-left opacity-55 transition hover:bg-white/5 hover:opacity-85"
+                    >
+                      <Thumb entry={entry} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+                          {entry.title || t("untitled")}
+                        </div>
+                        <div className="truncate text-[11px]" style={{ color: "var(--text-dim)" }}>
+                          {entry.artist}
+                        </div>
+                      </div>
+                      <span className="mono shrink-0 text-[11px]" style={{ color: "var(--text-dim)" }}>
+                        {durLabel(entry)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
             {current && (
               <>
-                <div className="label-xs px-1">{t("nowPlaying")}</div>
-                <div ref={currentRef} className="mt-1.5 flex items-center gap-2.5 rounded-[14px] bg-white/10 px-2 py-1.5">
-                  <Volume2 size={14} className="shrink-0 animate-pulse" />
+                <div className={`label-xs px-1 ${played.length > 0 ? "mt-4" : ""}`}>{t("nowPlaying")}</div>
+                <div
+                  ref={currentRef}
+                  className="mt-1.5 flex items-center gap-2.5 rounded-[14px] px-2 py-1.5"
+                  style={{
+                    background: "color-mix(in srgb, var(--accent) 16%, transparent)",
+                    border: "1px solid var(--accent)",
+                    boxShadow: "0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent)",
+                  }}
+                >
+                  <Volume2 size={14} className="shrink-0 animate-pulse" style={{ color: "var(--accent)" }} />
                   <Thumb entry={current} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold">{current.title || t("untitled")}</div>
-                    <div className="truncate text-[11px]" style={{ color: "var(--text-dim)" }}>
+                    <div className="truncate text-xs font-bold">{current.title || t("untitled")}</div>
+                    <div className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
                       {current.artist}
                     </div>
                   </div>
-                  <span className="mono shrink-0 text-[11px]" style={{ color: "var(--text-dim)" }}>
+                  <span className="mono shrink-0 text-[11px]" style={{ color: "var(--text-muted)" }}>
                     {durLabel(current)}
                   </span>
                 </div>

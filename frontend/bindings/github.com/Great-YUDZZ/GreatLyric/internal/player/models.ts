@@ -38,13 +38,15 @@ export interface QueueEntry {
 /**
  * QueueSnapshot is the full queue state sent to the UI. Entries keep their
  * playback order; CurrentIndex points at the entry that is playing (or -1).
- * Entries after CurrentIndex are the upcoming songs.
+ * Entries before it already played this session; entries after it are the
+ * upcoming songs.
  */
 export interface QueueSnapshot {
     "playlistId": string;
     "active": boolean;
     "currentIndex": number;
     "edited": boolean;
+    "repeat": number;
     "entries": QueueEntry[] | null;
 }
 

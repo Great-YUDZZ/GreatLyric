@@ -23,14 +23,23 @@ type QueueEntry struct {
 	DurationSec float64 `json:"durationSec"`
 }
 
+// Repeat modes for the session queue, cycled by CycleRepeat.
+const (
+	RepeatOff = 0
+	RepeatAll = 1
+	RepeatOne = 2
+)
+
 // QueueSnapshot is the full queue state sent to the UI. Entries keep their
 // playback order; CurrentIndex points at the entry that is playing (or -1).
-// Entries after CurrentIndex are the upcoming songs.
+// Entries before it already played this session; entries after it are the
+// upcoming songs.
 type QueueSnapshot struct {
 	PlaylistID   string       `json:"playlistId"`
 	Active       bool         `json:"active"`
 	CurrentIndex int          `json:"currentIndex"`
 	Edited       bool         `json:"edited"`
+	Repeat       int          `json:"repeat"`
 	Entries      []QueueEntry `json:"entries"`
 }
 
@@ -173,6 +182,7 @@ func (s *Service) queueSnapshotLocked() QueueSnapshot {
 		Active:       s.queueActive,
 		CurrentIndex: idx,
 		Edited:       s.queueEditedLocked(),
+		Repeat:       s.repeatMode,
 		Entries:      entries,
 	}
 }
@@ -204,6 +214,21 @@ func (s *Service) GetQueue() QueueSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.queueSnapshotLocked()
+}
+
+// CycleRepeat rotates the repeat mode off -> playlist -> one -> off and
+// returns the new mode. It applies to the session queue: RepeatAll wraps
+// to the first entry at the end (manual skip included), RepeatOne
+// replays the current entry when it ends naturally.
+func (s *Service) CycleRepeat() int {
+	s.mu.Lock()
+	s.repeatMode = (s.repeatMode + 1) % 3
+	mode := s.repeatMode
+	snap := s.queueSnapshotLocked()
+	s.mu.Unlock()
+	log.Printf("queue: repeat mode = %d", mode)
+	s.emitQueue(snap)
+	return mode
 }
 
 // findQueueEntryLocked returns the index of an entry ID, or -1. Caller holds mu.
@@ -529,6 +554,15 @@ func (s *Service) playAdjacentInQueue(delta int) bool {
 		return false
 	}
 	target := s.queueIndex + delta
+	wrapped := false
+	if (target < 0 || target >= len(s.queueEntries)) && s.repeatMode == RepeatAll && len(s.queueEntries) > 0 {
+		if delta > 0 {
+			target = 0
+		} else {
+			target = len(s.queueEntries) - 1
+		}
+		wrapped = true
+	}
 	if target < 0 || target >= len(s.queueEntries) {
 		s.mu.Unlock()
 		return false
@@ -536,7 +570,9 @@ func (s *Service) playAdjacentInQueue(delta int) bool {
 	prevIndex, prevExpected := s.queueIndex, s.expectedEntryID
 	entry := s.playQueueEntryLocked(target)
 	playlistID := s.queuePlaylistID
-	useButton := !s.queueEditedLocked()
+	// A wrapped jump is not YouTube's own next/previous, so it cannot
+	// use the button fast path.
+	useButton := !wrapped && !s.queueEditedLocked()
 	s.mu.Unlock()
 
 	if useButton {
@@ -625,8 +661,45 @@ func (s *Service) onTrackChanged(prev, st ytm.State) {
 		s.expectedEntryID = ""
 	}
 
+	ended := prev.DurationSec > 0 && prev.PositionSec >= prev.DurationSec-2.5
+
 	idx := s.findQueueByVideoLocked(st.VideoID, s.queueIndex)
 	if idx < 0 {
+		// YouTube advanced outside the queue. If the previous track
+		// ended naturally and a repeat mode is on, loop instead of
+		// deactivating: repeat-one replays the ended entry, repeat-all
+		// wraps to the first entry.
+		if ended && s.repeatMode != RepeatOff && len(s.queueEntries) > 0 && s.queueIndex >= 0 && s.queueIndex < len(s.queueEntries) {
+			var target QueueEntry
+			if s.repeatMode == RepeatOne {
+				target = s.queueEntries[s.queueIndex]
+			} else {
+				target = s.queueEntries[0]
+				s.queueIndex = 0
+			}
+			s.expectedEntryID = target.ID
+			playlistID := s.queuePlaylistID
+			mode := s.repeatMode
+			s.mu.Unlock()
+			log.Printf("queue: repeat mode %d at queue end, looping to %q (ytm played %q)", mode, target.VideoID, st.VideoID)
+			if s.ytm == nil || s.ytm.PlayVideo(target.VideoID, playlistID) != nil {
+				s.mu.Lock()
+				s.expectedEntryID = ""
+				s.queueActive = false
+				s.queueIndex = -1
+				s.queuePlaylistID = ""
+				s.queueEntries = nil
+				snap := s.queueSnapshotLocked()
+				s.mu.Unlock()
+				s.emitQueue(snap)
+				return
+			}
+			s.mu.Lock()
+			snap := s.queueSnapshotLocked()
+			s.mu.Unlock()
+			s.emitQueue(snap)
+			return
+		}
 		// Playback left the queue (for example a search in the YT window).
 		s.queueActive = false
 		s.queueIndex = -1
@@ -639,9 +712,34 @@ func (s *Service) onTrackChanged(prev, st ytm.State) {
 		return
 	}
 
+	// Repeat-one: a track that ended naturally replays itself, even
+	// though YouTube already advanced to its own next item.
+	if ended && s.repeatMode == RepeatOne && s.queueIndex >= 0 && s.queueIndex < len(s.queueEntries) {
+		currentEntry := s.queueEntries[s.queueIndex]
+		s.expectedEntryID = currentEntry.ID
+		playlistID := s.queuePlaylistID
+		s.mu.Unlock()
+		log.Printf("queue: repeat-one replaying %q, ytm played %q", currentEntry.VideoID, st.VideoID)
+		if s.ytm == nil || s.ytm.PlayVideo(currentEntry.VideoID, playlistID) != nil {
+			s.mu.Lock()
+			s.expectedEntryID = ""
+			if current := s.findQueueByVideoLocked(st.VideoID, -1); current >= 0 {
+				s.queueIndex = current
+			}
+			snap := s.queueSnapshotLocked()
+			s.mu.Unlock()
+			s.emitQueue(snap)
+			return
+		}
+		s.mu.Lock()
+		snap := s.queueSnapshotLocked()
+		s.mu.Unlock()
+		s.emitQueue(snap)
+		return
+	}
+
 	// A track that ended naturally should be followed by our edited next
 	// entry. YouTube auto-plays its own next item, so redirect when needed.
-	ended := prev.DurationSec > 0 && prev.PositionSec >= prev.DurationSec-2.5
 	if ended && s.queueIndex >= 0 && s.queueIndex+1 < len(s.queueEntries) {
 		nextEntry := s.queueEntries[s.queueIndex+1]
 		if nextEntry.VideoID != st.VideoID {

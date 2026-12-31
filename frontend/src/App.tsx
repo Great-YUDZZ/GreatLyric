@@ -185,6 +185,7 @@ export default function App() {
                 onReorderQueue={(entryIDs) => void PlayerService.ReorderQueue(entryIDs).catch(console.error)}
                 onResetQueue={() => void PlayerService.ResetQueue().catch(console.error)}
                 onShuffleQueue={() => void PlayerService.ShuffleQueue().catch(console.error)}
+                onCycleRepeat={() => void PlayerService.CycleRepeat().catch(console.error)}
                 onPlayPause={playPause}
                 onNext={() => void PlayerService.Next()}
                 onPrevious={() => void PlayerService.Previous()}
